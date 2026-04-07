@@ -31,18 +31,19 @@ class Exporter {
     const utilURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/esm/index.js';
     const { toBlobURL } = await import(/* webpackIgnore: true */ utilURL);
 
-    // 2. 加载 @ffmpeg/ffmpeg 的主模块代码为 Blob URL 执行
-    const ffmpegURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js';
-    onStatus('下载 ffmpeg 库...');
+    // 2. 从本地加载 ffmpeg UMD 版本（js/ffmpeg.js + js/814.ffmpeg.js）
+    // 本地加载确保 Worker chunk 也从同源获取，避免跨域问题
+    onStatus('加载 ffmpeg 库...');
 
-    // 使用 UMD 版本通过 script 标签加载（避免 ESM Worker 跨域问题）
-    await new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = ffmpegURL;
-      script.onload = resolve;
-      script.onerror = () => reject(new Error('无法加载 ffmpeg.js'));
-      document.head.appendChild(script);
-    });
+    if (!window.FFmpegWASM) {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'js/ffmpeg.js';
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('无法加载 js/ffmpeg.js'));
+        document.head.appendChild(script);
+      });
+    }
 
     const { FFmpeg } = FFmpegWASM; // UMD 导出到全局变量
     const ffmpeg = new FFmpeg();
