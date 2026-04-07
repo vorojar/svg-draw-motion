@@ -3,58 +3,113 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SVG Draw Motion</title>
+  <title>SVG Draw Motion — 科普视频制作</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <div class="app">
-    <aside class="panel">
-      <header class="panel-header">
-        <span class="panel-tag">SVG DRAW MOTION</span>
-        <h1>像手在纸上慢<br>慢画出来</h1>
-      </header>
-      <section class="panel-features">
-        <div class="feature">
-          <h3>逐段绘制</h3>
-          <p>每条 path 都会按顺序执行，支持单独设置速度、延迟和收尾停顿。</p>
-        </div>
-        <div class="feature">
-          <h3>笔尖跟随</h3>
-          <p>动画过程中会实时获取路径坐标，让笔尖贴着当前绘制位置移动。</p>
-        </div>
-        <div class="feature">
-          <h3>填充后置覆</h3>
-          <p>轮廓画完后，相关色块再淡入。视觉上更像"线稿先出、颜色后补"。</p>
-        </div>
-      </section>
-      <section class="panel-controls">
-        <div class="controls-row">
-          <button id="btn-replay">重新播放</button>
-          <button id="btn-import">导入 SVG</button>
-          <span id="status-text">就绪</span>
-        </div>
-        <input type="file" id="file-input" accept=".svg" hidden>
-        <p class="hint">可导入本地 SVG 文件，系统会自动分析可绘制图形并按顺序编排。</p>
-        <p class="hint">当前内容：<span id="content-label">内置示例</span></p>
-        <div class="slider-group">
+    <!-- 顶部工具栏 -->
+    <header class="toolbar">
+      <div class="toolbar-left">
+        <span class="brand">SVG DRAW MOTION</span>
+        <span class="brand-sub">科普视频制作工具</span>
+      </div>
+      <div class="toolbar-center">
+        <button id="btn-play-all" class="tb-btn primary">▶ 播放全部</button>
+        <button id="btn-stop" class="tb-btn">■ 停止</button>
+        <span id="global-status">就绪</span>
+      </div>
+      <div class="toolbar-right">
+        <div class="speed-control">
           <label>速度</label>
-          <input type="range" id="speed-slider" min="0.1" max="5" step="0.1" value="1">
-          <span id="speed-value">1.00x</span>
+          <input type="range" id="speed-slider" min="0.25" max="3" step="0.25" value="1">
+          <span id="speed-value">1.0x</span>
         </div>
-        <div class="slider-group">
-          <label>进度</label>
-          <input type="range" id="progress-slider" min="0" max="100" step="0.5" value="0">
-          <span id="progress-value">0%</span>
+        <button id="btn-export" class="tb-btn export">导出 MP4</button>
+      </div>
+    </header>
+
+    <!-- 主区域：左侧场景编辑 + 右侧预览 -->
+    <div class="main-area">
+      <!-- 左侧场景属性面板 -->
+      <aside class="scene-panel" id="scene-panel">
+        <div class="panel-header">
+          <h3>场景属性</h3>
+          <span class="scene-indicator" id="scene-indicator">无场景</span>
         </div>
-      </section>
-    </aside>
-    <main class="canvas-area">
-      <div id="svg-container"></div>
-      <div id="pen-tip"></div>
-    </main>
+        <div class="panel-body" id="panel-body">
+          <div class="empty-hint">
+            <p>点击下方「+ 添加场景」开始</p>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 预览画布 -->
+      <main class="preview-area">
+        <div class="preview-wrapper" id="preview-wrapper">
+          <div class="preview-canvas" id="preview-canvas">
+            <div id="svg-container"></div>
+            <div id="text-overlay"></div>
+            <div id="pen-tip"></div>
+            <div id="transition-overlay"></div>
+          </div>
+          <!-- 进度条 -->
+          <div class="progress-bar-wrap">
+            <div class="progress-bar" id="progress-bar"></div>
+            <span class="progress-time" id="progress-time">0:00 / 0:00</span>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- 底部时间线 -->
+    <footer class="timeline">
+      <div class="timeline-controls">
+        <button id="btn-add-scene" class="tl-btn">+ 添加场景</button>
+        <button id="btn-add-text-scene" class="tl-btn">+ 纯文字场景</button>
+        <input type="file" id="file-input" accept=".svg" multiple hidden>
+      </div>
+      <div class="timeline-track" id="timeline-track">
+        <!-- 场景卡片会动态插入这里 -->
+      </div>
+    </footer>
+
+    <!-- 导出进度弹窗 -->
+    <div class="export-modal" id="export-modal" hidden>
+      <div class="export-dialog">
+        <h3>导出视频</h3>
+        <div class="export-settings">
+          <div class="setting-row">
+            <label>分辨率</label>
+            <select id="export-resolution">
+              <option value="1920x1080">1920×1080 (1080p)</option>
+              <option value="1280x720" selected>1280×720 (720p)</option>
+              <option value="3840x2160">3840×2160 (4K)</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <label>背景色</label>
+            <input type="color" id="export-bg" value="#f0ece7">
+          </div>
+        </div>
+        <div class="export-progress" id="export-progress" hidden>
+          <div class="export-bar-wrap">
+            <div class="export-bar" id="export-bar"></div>
+          </div>
+          <p id="export-status">准备中...</p>
+        </div>
+        <div class="export-actions">
+          <button id="btn-export-start" class="tb-btn primary">开始导出</button>
+          <button id="btn-export-cancel" class="tb-btn">取消</button>
+        </div>
+      </div>
+    </div>
   </div>
+
   <script src="js/svg-parser.js"></script>
   <script src="js/animator.js"></script>
+  <script src="js/timeline.js"></script>
+  <script src="js/exporter.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
