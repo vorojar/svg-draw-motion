@@ -191,20 +191,18 @@
           <label>副标题</label>
           <input type="text" id="prop-subtitle" value="${scene.subtitle}" placeholder="留空则不显示">
         </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label>标题颜色</label>
-            <div class="color-input-wrap">
-              <input type="color" id="prop-title-color" value="${scene.titleColor}">
-              <input type="text" id="prop-title-color-text" value="${scene.titleColor}">
-            </div>
+        <div class="form-group">
+          <label>标题颜色</label>
+          <div class="color-input-wrap">
+            <input type="color" id="prop-title-color" value="${scene.titleColor}">
+            <input type="text" id="prop-title-color-text" value="${scene.titleColor}">
           </div>
-          <div class="form-group">
-            <label>副标题颜色</label>
-            <div class="color-input-wrap">
-              <input type="color" id="prop-sub-color" value="${scene.subtitleColor}">
-              <input type="text" id="prop-sub-color-text" value="${scene.subtitleColor}">
-            </div>
+        </div>
+        <div class="form-group">
+          <label>副标题颜色</label>
+          <div class="color-input-wrap">
+            <input type="color" id="prop-sub-color" value="${scene.subtitleColor}">
+            <input type="text" id="prop-sub-color-text" value="${scene.subtitleColor}">
           </div>
         </div>
         <div class="form-group">
