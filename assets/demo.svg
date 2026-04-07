@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 320" width="200" height="320">
+  <!-- Lightbulb glass outline -->
+  <path d="M100 20 C60 20 30 55 30 95 C30 125 50 145 65 165 C70 175 75 185 75 195 L125 195 C125 185 130 175 135 165 C150 145 170 125 170 95 C170 55 140 20 100 20 Z"
+        fill="none" stroke="#2c2c2c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Lightbulb glass fill -->
+  <path d="M100 20 C60 20 30 55 30 95 C30 125 50 145 65 165 C70 175 75 185 75 195 L125 195 C125 185 130 175 135 165 C150 145 170 125 170 95 C170 55 140 20 100 20 Z"
+        fill="#e8c84a" stroke="none" opacity="1"/>
+
+  <!-- Inner glow highlight -->
+  <path d="M100 40 C75 40 55 65 55 90 C55 110 65 125 75 140"
+        fill="none" stroke="#f0d96b" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+
+  <!-- Filament -->
+  <path d="M85 160 L85 100 Q100 75 115 100 L115 160"
+        fill="none" stroke="#c45a3c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Base top ring -->
+  <path d="M72 200 L128 200" fill="none" stroke="#2c2c2c" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- Base screw threads -->
+  <path d="M75 210 Q100 225 125 210" fill="none" stroke="#2c2c2c" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M77 222 Q100 237 123 222" fill="none" stroke="#2c2c2c" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M79 234 Q100 249 121 234" fill="none" stroke="#2c2c2c" stroke-width="3.5" stroke-linecap="round"/>
+
+  <!-- Base body fill -->
+  <path d="M75 200 L75 240 Q75 260 100 260 Q125 260 125 240 L125 200 Z"
+        fill="#1a6b5a" stroke="none" opacity="1"/>
+
+  <!-- Base body outline -->
+  <path d="M75 200 L75 240 Q75 260 100 260 Q125 260 125 240 L125 200"
+        fill="none" stroke="#2c2c2c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Contact point -->
+  <circle cx="100" cy="270" r="8" fill="none" stroke="#2c2c2c" stroke-width="3"/>
+  <circle cx="100" cy="270" r="8" fill="#c45a3c" stroke="none" opacity="1"/>
+
+  <!-- Light rays -->
+  <path d="M100 0 L100 10" fill="none" stroke="#c45a3c" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M155 10 L148 18" fill="none" stroke="#c45a3c" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M45 10 L52 18" fill="none" stroke="#c45a3c" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M175 50 L165 55" fill="none" stroke="#c45a3c" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M25 50 L35 55" fill="none" stroke="#c45a3c" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Decorative arc under bulb -->
+  <path d="M55 290 Q100 310 145 290" fill="none" stroke="#c45a3c" stroke-width="3" stroke-linecap="round"/>
+</svg>
