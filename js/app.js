@@ -930,189 +930,194 @@
 
   // ---- Export ----
   async function startExport() {
-    const format = document.getElementById('export-format').value;
-    const resStr = document.getElementById('export-resolution').value;
-    const [w, h] = resStr.split('x').map(Number);
-    const bgColor = document.getElementById('export-bg').value;
-    const includeAudio = document.getElementById('export-include-audio').checked;
-    const progressEl = document.getElementById('export-progress');
-    const barEl = document.getElementById('export-bar');
-    const statusEl = document.getElementById('export-status');
-    const startBtn = document.getElementById('btn-export-start');
+    var format = document.getElementById('export-format').value;
+    var resStr = document.getElementById('export-resolution').value;
+    var exportW = parseInt(resStr.split('x')[0]);
+    var exportH = parseInt(resStr.split('x')[1]);
+    var includeAudio = document.getElementById('export-include-audio').checked;
+    var progressEl = document.getElementById('export-progress');
+    var barEl = document.getElementById('export-bar');
+    var statusEl = document.getElementById('export-status');
+    var startBtn = document.getElementById('btn-export-start');
 
     progressEl.hidden = false;
     startBtn.disabled = true;
-    statusEl.textContent = '正在导出...';
-
-    const exporter = new Exporter();
-
-    exporter.onProgress((p) => {
-      barEl.style.width = (p * 100) + '%';
-      statusEl.textContent = '导出中... ' + Math.round(p * 100) + '%';
-    });
-
-    // 预解析所有 SVG 场景
-    const parsedScenes = timeline.scenes.map(scene => {
-      if (scene.type === 'svg' && scene.svgString) {
-        try { return SVGParser.parse(scene.svgString); }
-        catch (e) { return null; }
-      }
-      return null;
-    });
+    statusEl.textContent = '准备导出...';
 
     // 收集音频轨道
-    const audioTracks = [];
+    var audioTracks = [];
     if (includeAudio) {
-      let accTime = 0;
-      for (const scene of timeline.scenes) {
-        if (scene.audio && scene.audio.base64) {
-          audioTracks.push({
-            base64: scene.audio.base64,
-            startTime: accTime,
-            duration: scene.duration,
-          });
+      var accTime = 0;
+      timeline.scenes.forEach(function(sc) {
+        if (sc.audio && sc.audio.base64) {
+          audioTracks.push({ base64: sc.audio.base64, startTime: accTime, duration: sc.duration });
         }
-        accTime += scene.duration;
-      }
+        accTime += sc.duration;
+      });
+    }
+    var bgmData = includeAudio ? audioManager.getBGMData() : null;
+
+    // 导出策略：逐帧驱动预览 DOM + 用 dom-to-image 方式截取到 canvas
+    var previewEl = document.getElementById('preview-canvas');
+    var totalDuration = timeline.totalDuration;
+    var fps = 30;
+    var totalFrames = Math.ceil(totalDuration * fps);
+
+    var offCanvas = document.createElement('canvas');
+    offCanvas.width = exportW;
+    offCanvas.height = exportH;
+    var offCtx = offCanvas.getContext('2d');
+
+    var captureStream = offCanvas.captureStream(0);
+    var videoTrack = captureStream.getVideoTracks()[0];
+    var mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+    var recorder = new MediaRecorder(captureStream, { mimeType: mimeType, videoBitsPerSecond: 8000000 });
+    var chunks = [];
+    recorder.ondataavailable = function(e) { if (e.data.size > 0) chunks.push(e.data); };
+
+    var exportSceneIdx = -1;
+    var exporter = new Exporter();
+
+    // 内联获取预览 DOM 的完整样式，生成可渲染的 SVG
+    function capturePreviewToCanvas() {
+      return new Promise(function(resolve) {
+        // 获取预览画布的尺寸
+        var rect = previewEl.getBoundingClientRect();
+        var scaleX = exportW / rect.width;
+        var scaleY = exportH / rect.height;
+
+        // 使用 foreignObject 将 DOM 渲染到 canvas
+        // 先克隆节点并内联所有计算样式
+        var clone = previewEl.cloneNode(true);
+        clone.style.width = rect.width + 'px';
+        clone.style.height = rect.height + 'px';
+        clone.style.margin = '0';
+        clone.style.borderRadius = '0';
+
+        // 内联所有子元素的计算样式（确保 foreignObject 渲染一致）
+        function inlineStyles(source, target) {
+          var sourceCS = getComputedStyle(source);
+          var important = ['color','font-size','font-weight','font-family','text-align',
+            'opacity','transform','background','background-color','border',
+            'display','flex-direction','align-items','justify-content',
+            'position','top','left','right','bottom','width','height',
+            'max-width','max-height','padding','margin','overflow','line-height',
+            'stroke-dasharray','stroke-dashoffset','stroke','stroke-width','fill',
+            'stroke-linecap','stroke-linejoin','transition','animation','visibility',
+            'box-shadow','border-radius','z-index','pointer-events','white-space',
+            'flex','gap','inset'];
+          important.forEach(function(prop) {
+            try { target.style.setProperty(prop, sourceCS.getPropertyValue(prop)); } catch(e) {}
+          });
+          var sourceChildren = source.children;
+          var targetChildren = target.children;
+          for (var i = 0; i < sourceChildren.length && i < targetChildren.length; i++) {
+            inlineStyles(sourceChildren[i], targetChildren[i]);
+          }
+        }
+        inlineStyles(previewEl, clone);
+
+        var svgNS = 'http://www.w3.org/2000/svg';
+        var svgStr = '<svg xmlns="' + svgNS + '" width="' + rect.width + '" height="' + rect.height + '">' +
+          '<foreignObject width="100%" height="100%">' +
+          new XMLSerializer().serializeToString(clone) +
+          '</foreignObject></svg>';
+
+        var blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var img = new Image();
+        img.onload = function() {
+          offCtx.fillStyle = '#f0ece7';
+          offCtx.fillRect(0, 0, exportW, exportH);
+          offCtx.drawImage(img, 0, 0, exportW, exportH);
+          URL.revokeObjectURL(url);
+          resolve(true);
+        };
+        img.onerror = function() {
+          URL.revokeObjectURL(url);
+          offCtx.fillStyle = '#f0ece7';
+          offCtx.fillRect(0, 0, exportW, exportH);
+          resolve(false);
+        };
+        img.src = url;
+      });
     }
 
-    const bgmData = includeAudio ? audioManager.getBGMData() : null;
-
     try {
-      const blob = await exporter.export({
-        width: w,
-        height: h,
-        bgColor,
-        format,
-        totalDuration: timeline.totalDuration,
-        fps: 30,
-        audioTracks,
-        bgm: bgmData,
-        onStatus: (text) => { statusEl.textContent = text; },
-        renderFrame: async (canvas, ctx, globalTime) => {
-          const loc = timeline.getSceneAtTime(globalTime);
-          if (!loc) return;
+      statusEl.textContent = '渲染帧...';
 
-          const scene = loc.scene;
-          const sceneIdx = loc.sceneIndex;
-          const progress = loc.sceneProgress;
+      var webmBlob = await new Promise(function(resolve, reject) {
+        recorder.onstop = function() {
+          resolve(new Blob(chunks, { type: mimeType }));
+        };
+        recorder.onerror = reject;
+        recorder.start();
 
-          ctx.fillStyle = scene.bgColor;
-          ctx.fillRect(0, 0, w, h);
+        var frameIdx = 0;
 
-          const parsed = parsedScenes[sceneIdx];
-          if (parsed) {
-            const svgClone = parsed.svgElement.cloneNode(true);
-            const allPaths = svgClone.querySelectorAll('path');
-            const strokePhase = 0.85;
-            const strokeProgress = Math.min(1, progress / strokePhase);
-            const fillProgress = progress > strokePhase ? (progress - strokePhase) / (1 - strokePhase) : 0;
-
-            let accumulated = 0;
-            const totalLength = parsed.strokes.reduce((sum, s) => sum + s.length, 0);
-            const drawnLength = strokeProgress * totalLength;
-
-            parsed.strokes.forEach((s) => {
-              const pathStart = accumulated;
-              const pathEnd = accumulated + s.length;
-              const clonedEl = svgClone.querySelector('path:nth-of-type(' + (s.index + 1) + ')') || allPaths[s.index];
-              if (clonedEl) {
-                clonedEl.style.strokeDasharray = s.length;
-                if (drawnLength >= pathEnd) {
-                  clonedEl.style.strokeDashoffset = 0;
-                } else if (drawnLength > pathStart) {
-                  const ratio = (drawnLength - pathStart) / s.length;
-                  clonedEl.style.strokeDashoffset = s.length * (1 - ratio);
-                } else {
-                  clonedEl.style.strokeDashoffset = s.length;
-                }
-                clonedEl.setAttribute('fill', 'none');
-              }
-              accumulated += s.length;
-            });
-
-            const fillCount = parsed.fills.length;
-            parsed.fills.forEach((f, i) => {
-              const clonedEl = svgClone.querySelector('path:nth-of-type(' + (f.index + 1) + ')') || allPaths[f.index];
-              if (clonedEl) {
-                const itemStart = i / fillCount;
-                const itemEnd = (i + 1) / fillCount;
-                if (fillProgress >= itemEnd) {
-                  clonedEl.style.opacity = f.originalOpacity;
-                } else if (fillProgress > itemStart) {
-                  const ratio = (fillProgress - itemStart) / (itemEnd - itemStart);
-                  clonedEl.style.opacity = (ratio * parseFloat(f.originalOpacity)).toFixed(2);
-                } else {
-                  clonedEl.style.opacity = '0';
-                }
-              }
-            });
-
-            const padding = 0.15;
-            await Exporter.drawSVGToCanvas(ctx, svgClone, w * padding, h * padding, w * 0.7, h * 0.7);
+        async function nextFrame() {
+          if (frameIdx > totalFrames) {
+            recorder.stop();
+            return;
           }
 
-          // 渲染多文字块
-          Timeline.migrateScene(scene);
-          const blocks = scene.textBlocks || [];
-          const fontSizeMap = { large: Math.round(w / 30), medium: Math.round(w / 45), small: Math.round(w / 60) };
-          const posYMap = {
-            top: { base: h * 0.08, step: 0 },
-            center: { base: h * 0.45, step: 0 },
-            bottom: { base: h * 0.85, step: 0 },
-          };
+          var currentTime = frameIdx / fps;
+          var loc = timeline.getSceneAtTime(currentTime);
 
-          blocks.forEach(block => {
-            if (!block.text) return;
-            const delay = block.delay || 0;
-            if (progress < delay) return;
-
-            const fontSize = fontSizeMap[block.fontSize] || fontSizeMap.large;
-            const isBold = block.fontSize === 'large';
-            ctx.font = (isBold ? 'bold ' : '') + fontSize + 'px -apple-system, "PingFang SC", sans-serif';
-            ctx.fillStyle = block.color || '#1a1a1a';
-            ctx.textAlign = 'center';
-
-            const pos = block.position || 'bottom';
-            const posInfo = posYMap[pos];
-            const y = posInfo.base + posInfo.step * (fontSize + 8);
-            posInfo.step++;
-
-            // 动画处理
-            if (block.animation === 'typewriter') {
-              // 打字机：逐字显示
-              const elapsed = progress - delay;
-              const typeDuration = 0.15; // 15% 的场景进度内完成打字
-              const charRatio = Math.min(1, elapsed / typeDuration);
-              const charCount = Math.ceil(charRatio * block.text.length);
-              const visibleText = block.text.substring(0, charCount);
-              ctx.globalAlpha = 1;
-              ctx.fillText(visibleText, w / 2, y);
-            } else if (block.animation === 'none') {
-              ctx.globalAlpha = 1;
-              ctx.fillText(block.text, w / 2, y);
-            } else {
-              // fade / slide-up / bounce — 在 canvas 上统一用 alpha 渐变
-              const textAlpha = Math.min(1, (progress - delay) / 0.1);
-              ctx.globalAlpha = textAlpha;
-              ctx.fillText(block.text, w / 2, y);
+          if (loc) {
+            if (loc.sceneIndex !== exportSceneIdx) {
+              exportSceneIdx = loc.sceneIndex;
+              setupScene(loc.scene);
             }
+            updateSceneProgress(loc.scene, loc.sceneProgress);
+          }
 
-            ctx.globalAlpha = 1;
-          });
-        },
+          // 等一帧让 DOM 更新
+          await new Promise(function(r) { requestAnimationFrame(r); });
+
+          // 截取预览画布
+          await capturePreviewToCanvas();
+
+          if (videoTrack.requestFrame) videoTrack.requestFrame();
+
+          barEl.style.width = (70 * frameIdx / totalFrames) + '%';
+          statusEl.textContent = '渲染帧 ' + frameIdx + '/' + totalFrames;
+
+          frameIdx++;
+          setTimeout(nextFrame, 0);
+        }
+
+        nextFrame();
       });
 
-      if (blob) {
-        const ext = format === 'mp4' ? 'mp4' : 'webm';
-        Exporter.download(blob, 'svg-draw-motion.' + ext);
-        statusEl.textContent = '导出完成！文件已下载。';
+      // ffmpeg 转码
+      if (format === 'mp4' || audioTracks.length > 0 || bgmData) {
+        try {
+          var ffmpeg = await exporter._loadFFmpeg(function(t) { statusEl.textContent = t; });
+          var finalBlob = await exporter._transcode(ffmpeg, webmBlob, {
+            format: format, totalDuration: totalDuration,
+            audioTracks: audioTracks, bgm: bgmData,
+            onStatus: function(t) { statusEl.textContent = t; },
+          });
+          if (finalBlob) {
+            Exporter.download(finalBlob, 'svg-draw-motion.' + (format === 'mp4' ? 'mp4' : 'webm'));
+            statusEl.textContent = '导出完成！';
+          }
+        } catch (ffErr) {
+          console.warn('ffmpeg 转码失败:', ffErr);
+          Exporter.download(webmBlob, 'svg-draw-motion.webm');
+          statusEl.textContent = '已导出 WebM（MP4 转码不可用）';
+        }
+      } else {
+        Exporter.download(webmBlob, 'svg-draw-motion.webm');
+        statusEl.textContent = '导出完成！';
       }
     } catch (err) {
       statusEl.textContent = '导出失败: ' + err.message;
       console.error('Export error:', err);
     } finally {
       startBtn.disabled = false;
+      stopPlayback();
     }
   }
 
