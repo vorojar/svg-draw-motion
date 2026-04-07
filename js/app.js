@@ -22,17 +22,71 @@
   // ---- State ----
   const timeline = new Timeline();
   const animator = new Animator(svgContainer, penTip);
+  const audioManager = new AudioManager();
+  const history = new History();
   let isPlaying = false;
   let playStartTime = 0;
   let playAnimId = null;
   let speed = 1;
   let activeSceneIndex = -1;
+  let isRestoring = false;
+
+  const btnUndo = document.getElementById('btn-undo');
+  const btnRedo = document.getElementById('btn-redo');
+
+  // ---- Undo/Redo ----
+  function updateUndoRedoButtons() {
+    btnUndo.disabled = !history.canUndo();
+    btnRedo.disabled = !history.canRedo();
+  }
+
+  function restoreFromSnapshot(scenes) {
+    isRestoring = true;
+    timeline.scenes = JSON.parse(JSON.stringify(scenes));
+    if (timeline.currentIndex >= timeline.scenes.length) {
+      timeline.currentIndex = Math.max(0, timeline.scenes.length - 1);
+    }
+    renderTimeline();
+    renderScenePanel();
+    if (!isPlaying) previewCurrentScene();
+    updateUndoRedoButtons();
+    isRestoring = false;
+  }
+
+  function performUndo() {
+    const scenes = history.undo();
+    if (scenes) restoreFromSnapshot(scenes);
+  }
+
+  function performRedo() {
+    const scenes = history.redo();
+    if (scenes) restoreFromSnapshot(scenes);
+  }
+
+  btnUndo.addEventListener('click', performUndo);
+  btnRedo.addEventListener('click', performRedo);
+
+  // 键盘快捷键
+  document.addEventListener('keydown', (e) => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      performUndo();
+    } else if (mod && e.key === 'z' && e.shiftKey) {
+      e.preventDefault();
+      performRedo();
+    }
+  });
 
   // ---- Timeline Events ----
   timeline.onChange(() => {
     renderTimeline();
     renderScenePanel();
     if (!isPlaying) previewCurrentScene();
+    if (!isRestoring) {
+      history.push(timeline.scenes);
+      updateUndoRedoButtons();
+    }
   });
 
   // ---- Button Events ----
@@ -69,10 +123,72 @@
     fileInput.value = '';
   });
 
+  // ---- 项目保存/打开 ----
+  const projectInput = document.getElementById('project-input');
+
+  document.getElementById('btn-save').addEventListener('click', () => {
+    ProjectManager.save(timeline);
+  });
+
+  document.getElementById('btn-open').addEventListener('click', () => {
+    projectInput.click();
+  });
+
+  projectInput.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    ProjectManager.load(file, timeline).then(() => {
+      timeline._emit();
+      // 加载项目后重置历史并记录初始状态
+      history.stack = [];
+      history.index = -1;
+      history.push(timeline.scenes);
+      updateUndoRedoButtons();
+      globalStatus.textContent = '项目已加载';
+    }).catch(err => {
+      globalStatus.textContent = '加载失败: ' + err.message;
+    });
+    projectInput.value = '';
+  });
+
   speedSlider.addEventListener('input', () => {
     speed = parseFloat(speedSlider.value);
     speedValue.textContent = speed.toFixed(1) + 'x';
     animator.setSpeed(speed);
+  });
+
+
+  // ---- BGM Button ----
+  const bgmInput = document.getElementById('bgm-input');
+  const btnBgm = document.getElementById('btn-bgm');
+
+  btnBgm.addEventListener('click', () => {
+    if (audioManager.getBGMData()) {
+      // 已有 BGM，点击可移除或更换
+      if (confirm('已设置背景音乐: ' + audioManager.getBGMData().name + '\n\n点击「确定」更换，点击「取消」移除')) {
+        bgmInput.click();
+      } else {
+        audioManager.setBGM(null);
+        btnBgm.textContent = '♪ 背景音乐';
+        globalStatus.textContent = '已移除背景音乐';
+      }
+    } else {
+      bgmInput.click();
+    }
+  });
+
+  bgmInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const data = await audioManager.loadAudioFile(file);
+      audioManager.setBGM(data);
+      btnBgm.textContent = '♪ ' + data.name;
+      globalStatus.textContent = '已设置背景音乐: ' + data.name;
+    } catch (err) {
+      globalStatus.textContent = '音频加载失败: ' + err.message;
+    }
+    bgmInput.value = '';
   });
 
   // Export button
@@ -118,6 +234,7 @@
         </div>
         <div class="scene-card-info">
           <span class="scene-card-name">${scene.name}</span>
+          ${scene.audio ? '<span class="scene-card-audio">♪</span>' : ''}
           <span class="scene-card-duration">${scene.duration}s</span>
         </div>
         <div class="scene-card-actions">
@@ -223,6 +340,15 @@
             <option value="none" ${scene.transition === 'none' ? 'selected' : ''}>无</option>
           </select>
         </div>
+        <div class="form-group">
+          <label>场景配音</label>
+          <div class="audio-control">
+            <span id="audio-name">${scene.audio ? scene.audio.name : '无'}</span>
+            <button class="btn-small" id="btn-scene-audio">选择音频</button>
+            ${scene.audio ? '<button class="btn-small danger" id="btn-remove-audio">移除</button>' : ''}
+          </div>
+          <input type="file" id="scene-audio-input" accept="audio/*" hidden>
+        </div>
         ${scene.type === 'svg' ? `
         <div class="form-group">
           <label>替换 SVG</label>
@@ -295,6 +421,34 @@
         reader.readAsText(file);
       });
     }
+
+    // Scene Audio
+    const sceneAudioBtn = document.getElementById('btn-scene-audio');
+    const sceneAudioInput = document.getElementById('scene-audio-input');
+    const removeAudioBtn = document.getElementById('btn-remove-audio');
+
+    if (sceneAudioBtn && sceneAudioInput) {
+      sceneAudioBtn.addEventListener('click', () => sceneAudioInput.click());
+      sceneAudioInput.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          const data = await audioManager.loadAudioFile(file);
+          timeline.updateScene(scene.id, { audio: data });
+          globalStatus.textContent = '已设置场景配音: ' + data.name;
+        } catch (err) {
+          globalStatus.textContent = '音频加载失败: ' + err.message;
+        }
+        sceneAudioInput.value = '';
+      });
+    }
+
+    if (removeAudioBtn) {
+      removeAudioBtn.addEventListener('click', () => {
+        timeline.updateScene(scene.id, { audio: null });
+        globalStatus.textContent = '已移除场景配音';
+      });
+    }
   }
 
   // ---- Preview Current Scene (static) ----
@@ -364,6 +518,7 @@
     activeSceneIndex = -1;
     globalStatus.textContent = '播放中...';
     playStartTime = performance.now();
+    audioManager.init();
 
     const tick = () => {
       if (!isPlaying) return;
@@ -384,9 +539,16 @@
       const loc = timeline.getSceneAtTime(elapsed);
       if (!loc) { stopPlayback(); return; }
 
+      // 计算当前场景起始时间用于音频同步
+      let sceneStartTime = 0;
+      for (let i = 0; i < loc.sceneIndex; i++) {
+        sceneStartTime += timeline.scenes[i].duration;
+      }
+
       if (loc.sceneIndex !== activeSceneIndex) {
         switchToScene(loc.sceneIndex, loc.sceneProgress);
         activeSceneIndex = loc.sceneIndex;
+        audioManager.play(elapsed, loc.scene, sceneStartTime);
       } else {
         updateSceneProgress(loc.scene, loc.sceneProgress);
       }
@@ -404,6 +566,7 @@
       playAnimId = null;
     }
     animator.stop();
+    audioManager.stop();
     penTip.classList.remove('visible');
     transitionOverlay.classList.remove('active');
     globalStatus.textContent = '已停止';
@@ -471,6 +634,13 @@
     setupScene(loc.scene);
     updateSceneProgress(loc.scene, loc.sceneProgress);
     updateProgressDisplay(time / timeline.totalDuration);
+
+    // 音频 seek
+    let seekSceneStart = 0;
+    for (let i = 0; i < loc.sceneIndex; i++) {
+      seekSceneStart += timeline.scenes[i].duration;
+    }
+    audioManager.seek(time, loc.scene, seekSceneStart);
   }
 
   // ---- Progress Display ----
@@ -489,9 +659,11 @@
 
   // ---- Export ----
   async function startExport() {
+    const format = document.getElementById('export-format').value;
     const resStr = document.getElementById('export-resolution').value;
     const [w, h] = resStr.split('x').map(Number);
     const bgColor = document.getElementById('export-bg').value;
+    const includeAudio = document.getElementById('export-include-audio').checked;
     const progressEl = document.getElementById('export-progress');
     const barEl = document.getElementById('export-bar');
     const statusEl = document.getElementById('export-status');
@@ -505,16 +677,8 @@
 
     exporter.onProgress((p) => {
       barEl.style.width = (p * 100) + '%';
-      statusEl.textContent = `渲染中... ${Math.round(p * 100)}%`;
+      statusEl.textContent = '导出中... ' + Math.round(p * 100) + '%';
     });
-
-    // 创建离屏环境
-    const offscreenDiv = document.createElement('div');
-    offscreenDiv.style.cssText = 'position:absolute;left:-9999px;top:0;width:' + w + 'px;height:' + h + 'px;';
-    document.body.appendChild(offscreenDiv);
-
-    const offscreenSvgContainer = document.createElement('div');
-    offscreenDiv.appendChild(offscreenSvgContainer);
 
     // 预解析所有 SVG 场景
     const parsedScenes = timeline.scenes.map(scene => {
@@ -525,13 +689,35 @@
       return null;
     });
 
+    // 收集音频轨道
+    const audioTracks = [];
+    if (includeAudio) {
+      let accTime = 0;
+      for (const scene of timeline.scenes) {
+        if (scene.audio && scene.audio.base64) {
+          audioTracks.push({
+            base64: scene.audio.base64,
+            startTime: accTime,
+            duration: scene.duration,
+          });
+        }
+        accTime += scene.duration;
+      }
+    }
+
+    const bgmData = includeAudio ? audioManager.getBGMData() : null;
+
     try {
       const blob = await exporter.export({
         width: w,
         height: h,
         bgColor,
+        format,
         totalDuration: timeline.totalDuration,
         fps: 30,
+        audioTracks,
+        bgm: bgmData,
+        onStatus: (text) => { statusEl.textContent = text; },
         renderFrame: async (canvas, ctx, globalTime) => {
           const loc = timeline.getSceneAtTime(globalTime);
           if (!loc) return;
@@ -540,17 +726,12 @@
           const sceneIdx = loc.sceneIndex;
           const progress = loc.sceneProgress;
 
-          // 背景
           ctx.fillStyle = scene.bgColor;
           ctx.fillRect(0, 0, w, h);
 
-          // SVG
           const parsed = parsedScenes[sceneIdx];
           if (parsed) {
-            // 克隆 SVG 并应用进度
             const svgClone = parsed.svgElement.cloneNode(true);
-
-            // 获取原始 strokes 和 fills 的索引映射
             const allPaths = svgClone.querySelectorAll('path');
             const strokePhase = 0.85;
             const strokeProgress = Math.min(1, progress / strokePhase);
@@ -560,12 +741,10 @@
             const totalLength = parsed.strokes.reduce((sum, s) => sum + s.length, 0);
             const drawnLength = strokeProgress * totalLength;
 
-            // 应用 stroke 进度
-            parsed.strokes.forEach((s, i) => {
+            parsed.strokes.forEach((s) => {
               const pathStart = accumulated;
               const pathEnd = accumulated + s.length;
-              // 找到克隆 SVG 中对应的元素
-              const clonedEl = svgClone.querySelector(`path:nth-of-type(${s.index + 1})`) || allPaths[s.index];
+              const clonedEl = svgClone.querySelector('path:nth-of-type(' + (s.index + 1) + ')') || allPaths[s.index];
               if (clonedEl) {
                 clonedEl.style.strokeDasharray = s.length;
                 if (drawnLength >= pathEnd) {
@@ -581,10 +760,9 @@
               accumulated += s.length;
             });
 
-            // 应用 fill 进度
             const fillCount = parsed.fills.length;
             parsed.fills.forEach((f, i) => {
-              const clonedEl = svgClone.querySelector(`path:nth-of-type(${f.index + 1})`) || allPaths[f.index];
+              const clonedEl = svgClone.querySelector('path:nth-of-type(' + (f.index + 1) + ')') || allPaths[f.index];
               if (clonedEl) {
                 const itemStart = i / fillCount;
                 const itemEnd = (i + 1) / fillCount;
@@ -599,35 +777,26 @@
               }
             });
 
-            // 绘制 SVG 到 canvas
             const padding = 0.15;
-            const svgW = w * (1 - padding * 2);
-            const svgH = h * (1 - padding * 2);
-            const svgX = w * padding;
-            const svgY = h * padding;
-
-            await Exporter.drawSVGToCanvas(ctx, svgClone, svgX, svgY, svgW, svgH);
+            await Exporter.drawSVGToCanvas(ctx, svgClone, w * padding, h * padding, w * 0.7, h * 0.7);
           }
 
-          // 文字
           if (progress >= scene.textDelay) {
             const textAlpha = Math.min(1, (progress - scene.textDelay) / 0.1);
             ctx.globalAlpha = textAlpha;
 
             if (scene.title) {
-              ctx.font = `bold ${Math.round(w / 30)}px -apple-system, "PingFang SC", sans-serif`;
+              ctx.font = 'bold ' + Math.round(w / 30) + 'px -apple-system, "PingFang SC", sans-serif';
               ctx.fillStyle = scene.titleColor;
               ctx.textAlign = 'center';
-              const titleY = scene.type === 'text' ? h * 0.45 : h * 0.88;
-              ctx.fillText(scene.title, w / 2, titleY);
+              ctx.fillText(scene.title, w / 2, scene.type === 'text' ? h * 0.45 : h * 0.88);
             }
 
             if (scene.subtitle) {
-              ctx.font = `${Math.round(w / 50)}px -apple-system, "PingFang SC", sans-serif`;
+              ctx.font = Math.round(w / 50) + 'px -apple-system, "PingFang SC", sans-serif';
               ctx.fillStyle = scene.subtitleColor;
               ctx.textAlign = 'center';
-              const subY = scene.type === 'text' ? h * 0.55 : h * 0.93;
-              ctx.fillText(scene.subtitle, w / 2, subY);
+              ctx.fillText(scene.subtitle, w / 2, scene.type === 'text' ? h * 0.55 : h * 0.93);
             }
 
             ctx.globalAlpha = 1;
@@ -636,13 +805,14 @@
       });
 
       if (blob) {
-        Exporter.download(blob, 'svg-draw-motion.webm');
-        statusEl.textContent = '导出完成！';
+        const ext = format === 'mp4' ? 'mp4' : 'webm';
+        Exporter.download(blob, 'svg-draw-motion.' + ext);
+        statusEl.textContent = '导出完成！文件已下载。';
       }
     } catch (err) {
       statusEl.textContent = '导出失败: ' + err.message;
+      console.error('Export error:', err);
     } finally {
-      document.body.removeChild(offscreenDiv);
       startBtn.disabled = false;
     }
   }
@@ -650,6 +820,7 @@
   // ---- Load Demo on Start ----
   async function loadDemo() {
     try {
+      isRestoring = true;  // 防止 demo 加载过程中的中间状态被记录
       const resp = await fetch('assets/demo.svg');
       const svgText = await resp.text();
       // 添加开场文字场景
@@ -671,6 +842,10 @@
       });
       // 选中第一个场景
       timeline.selectScene(intro.id);
+      // 记录初始状态到历史
+      isRestoring = false;
+      history.push(timeline.scenes);
+      updateUndoRedoButtons();
       globalStatus.textContent = '已加载示例 — 点击「播放全部」预览';
     } catch (err) {
       globalStatus.textContent = '就绪 — 添加场景开始制作';

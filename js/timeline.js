@@ -29,6 +29,7 @@ class Timeline {
       textDelay: 0.7,       // 文字出现时机（0~1 的进度比例）
       transition: 'fade',   // fade | none
       bgColor: '#f0ece7',
+      audio: null,           // { base64, name, duration } — 场景配音
     };
     this.scenes.push(scene);
     if (this.currentIndex === -1) this.currentIndex = 0;
@@ -53,6 +54,7 @@ class Timeline {
       textDelay: 0.1,
       transition: 'fade',
       bgColor: '#f0ece7',
+      audio: null,           // { base64, name, duration } — 场景配音
     };
     this.scenes.push(scene);
     if (this.currentIndex === -1) this.currentIndex = 0;

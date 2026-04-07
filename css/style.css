@@ -631,3 +631,25 @@ body {
   gap: 8px;
   justify-content: flex-end;
 }
+
+/* ========== Audio Controls ========== */
+.audio-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.audio-control span {
+  font-size: 12px;
+  color: #aaa;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-card-audio {
+  font-size: 10px;
+  color: #c45a3c;
+  margin-left: 4px;
+}
