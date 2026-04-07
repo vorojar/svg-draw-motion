@@ -887,3 +887,33 @@ body {
 
 /* ========== Audio Indicator in Timeline ========== */
 .scene-card-audio-bar { height: 3px; background: linear-gradient(90deg, #3a7bd5 0%, #3a7bd5 var(--audio-progress, 0%), #444 var(--audio-progress, 0%)); border-radius: 2px; margin: 2px 6px 4px; }
+
+/* ========== Custom Scrollbar ========== */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #444;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #666;
+}
+
+/* 浅色背景区域（预览画布内）用深色滚动条 */
+.preview-canvas ::-webkit-scrollbar-thumb {
+  background: #bbb;
+}
+
+/* Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #444 transparent;
+}
