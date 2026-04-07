@@ -105,6 +105,55 @@
     timeline.addTextScene();
   });
 
+  // ---- Asset Library ----
+  const assetModal = document.getElementById('asset-modal');
+  const assetCategories = document.getElementById('asset-categories');
+  const assetGrid = document.getElementById('asset-grid');
+  let currentAssetCategory = 0;
+
+  function renderAssetLibrary(catIndex) {
+    currentAssetCategory = catIndex;
+    assetCategories.innerHTML = '';
+    AssetLibrary.categories.forEach((cat, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'asset-cat-btn' + (i === catIndex ? ' active' : '');
+      btn.textContent = cat.name;
+      btn.addEventListener('click', () => renderAssetLibrary(i));
+      assetCategories.appendChild(btn);
+    });
+    assetGrid.innerHTML = '';
+    const items = AssetLibrary.categories[catIndex].items;
+    items.forEach(item => {
+      const div = document.createElement('div');
+      div.className = 'asset-item';
+      div.innerHTML = item.svg + '<div class="asset-item-name">' + item.name + '</div>';
+      div.addEventListener('click', () => {
+        try {
+          SVGParser.parse(item.svg);
+          timeline.addSVGScene(item.svg, item.name);
+          assetModal.hidden = true;
+          globalStatus.textContent = '已添加素材: ' + item.name;
+        } catch (err) {
+          globalStatus.textContent = '素材解析失败: ' + err.message;
+        }
+      });
+      assetGrid.appendChild(div);
+    });
+  }
+
+  document.getElementById('btn-asset-lib').addEventListener('click', () => {
+    assetModal.hidden = false;
+    renderAssetLibrary(currentAssetCategory);
+  });
+
+  document.getElementById('btn-close-assets').addEventListener('click', () => {
+    assetModal.hidden = true;
+  });
+
+  assetModal.addEventListener('click', (e) => {
+    if (e.target === assetModal) assetModal.hidden = true;
+  });
+
   fileInput.addEventListener('change', (e) => {
     const files = Array.from(e.target.files);
     files.forEach(file => {
@@ -229,7 +278,7 @@
         <div class="scene-card-preview" style="background:${scene.bgColor}">
           ${scene.type === 'svg'
             ? '<div class="card-svg-thumb"></div>'
-            : `<div class="card-text-preview">${scene.title || '文字场景'}</div>`
+            : `<div class="card-text-preview">${(scene.textBlocks && scene.textBlocks.length > 0 ? scene.textBlocks[0].text : scene.title) || '文字场景'}</div>`
           }
         </div>
         <div class="scene-card-info">
@@ -258,6 +307,42 @@
           }
         } catch (e) { /* ignore */ }
       }
+
+      // Drag & Drop
+      card.draggable = true;
+      card.dataset.sceneId = scene.id;
+
+      card.addEventListener('dragstart', (e) => {
+        card.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', scene.id);
+      });
+
+      card.addEventListener('dragend', () => {
+        card.classList.remove('dragging');
+        timelineTrack.querySelectorAll('.scene-card').forEach(c => c.classList.remove('drag-over'));
+      });
+
+      card.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const dragging = timelineTrack.querySelector('.scene-card.dragging');
+        if (dragging === card) return;
+        card.classList.add('drag-over');
+      });
+
+      card.addEventListener('dragleave', () => {
+        card.classList.remove('drag-over');
+      });
+
+      card.addEventListener('drop', (e) => {
+        e.preventDefault();
+        card.classList.remove('drag-over');
+        const draggedId = e.dataTransfer.getData('text/plain');
+        if (!draggedId || draggedId === scene.id) return;
+        const dropIdx = timeline.scenes.findIndex(s => s.id === scene.id);
+        timeline.reorderScene(draggedId, dropIdx);
+      });
 
       card.addEventListener('click', (e) => {
         if (e.target.closest('.card-btn')) return;
@@ -290,6 +375,9 @@
       return;
     }
 
+    // 确保 textBlocks 存在（向后兼容）
+    Timeline.migrateScene(scene);
+
     panelBody.innerHTML = `
       <div class="scene-form">
         <div class="form-group">
@@ -301,30 +389,56 @@
           <input type="number" id="prop-duration" value="${scene.duration}" min="1" max="60" step="0.5">
         </div>
         <div class="form-group">
-          <label>标题文字</label>
-          <input type="text" id="prop-title" value="${scene.title}" placeholder="留空则不显示">
-        </div>
-        <div class="form-group">
-          <label>副标题</label>
-          <input type="text" id="prop-subtitle" value="${scene.subtitle}" placeholder="留空则不显示">
-        </div>
-        <div class="form-group">
-          <label>标题颜色</label>
-          <div class="color-input-wrap">
-            <input type="color" id="prop-title-color" value="${scene.titleColor}">
-            <input type="text" id="prop-title-color-text" value="${scene.titleColor}">
+          <label>文字块 <button class="btn-small" id="btn-add-text-block">+ 添加</button></label>
+          <div id="text-blocks-list">
+            ${(scene.textBlocks || []).map((block, i) => `
+              <div class="text-block-card" data-block-index="${i}">
+                <div class="block-header">
+                  <span>文字块 #${i + 1}</span>
+                  <button class="btn-small danger btn-delete-block" data-index="${i}">删除</button>
+                </div>
+                <textarea class="block-text" data-index="${i}" placeholder="输入文字内容">${block.text || ''}</textarea>
+                <div class="block-row">
+                  <div>
+                    <label>位置</label>
+                    <select class="block-position" data-index="${i}">
+                      <option value="top" ${block.position === 'top' ? 'selected' : ''}>顶部</option>
+                      <option value="center" ${block.position === 'center' ? 'selected' : ''}>居中</option>
+                      <option value="bottom" ${block.position === 'bottom' ? 'selected' : ''}>底部</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label>字号</label>
+                    <select class="block-font-size" data-index="${i}">
+                      <option value="large" ${block.fontSize === 'large' ? 'selected' : ''}>大 (28px)</option>
+                      <option value="medium" ${block.fontSize === 'medium' ? 'selected' : ''}>中 (20px)</option>
+                      <option value="small" ${block.fontSize === 'small' ? 'selected' : ''}>小 (14px)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="block-row">
+                  <div>
+                    <label>颜色</label>
+                    <input type="color" class="block-color" data-index="${i}" value="${block.color || '#1a1a1a'}">
+                  </div>
+                  <div>
+                    <label>动画</label>
+                    <select class="block-animation" data-index="${i}">
+                      <option value="fade" ${block.animation === 'fade' ? 'selected' : ''}>淡入</option>
+                      <option value="typewriter" ${block.animation === 'typewriter' ? 'selected' : ''}>打字机</option>
+                      <option value="slide-up" ${block.animation === 'slide-up' ? 'selected' : ''}>上滑入</option>
+                      <option value="bounce" ${block.animation === 'bounce' ? 'selected' : ''}>弹出</option>
+                      <option value="none" ${block.animation === 'none' ? 'selected' : ''}>直接显示</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label>出现时机 (${(block.delay || 0).toFixed(2)})</label>
+                  <input type="range" class="block-delay" data-index="${i}" min="0" max="1" step="0.05" value="${block.delay || 0}">
+                </div>
+              </div>
+            `).join('')}
           </div>
-        </div>
-        <div class="form-group">
-          <label>副标题颜色</label>
-          <div class="color-input-wrap">
-            <input type="color" id="prop-sub-color" value="${scene.subtitleColor}">
-            <input type="text" id="prop-sub-color-text" value="${scene.subtitleColor}">
-          </div>
-        </div>
-        <div class="form-group">
-          <label>文字出现时机 (0~1)</label>
-          <input type="range" id="prop-text-delay" min="0" max="1" step="0.05" value="${scene.textDelay}">
         </div>
         <div class="form-group">
           <label>背景颜色</label>
@@ -337,6 +451,9 @@
           <label>转场效果</label>
           <select id="prop-transition">
             <option value="fade" ${scene.transition === 'fade' ? 'selected' : ''}>淡入淡出</option>
+            <option value="wipe" ${scene.transition === 'wipe' ? 'selected' : ''}>擦除</option>
+            <option value="slide" ${scene.transition === 'slide' ? 'selected' : ''}>滑入</option>
+            <option value="zoom" ${scene.transition === 'zoom' ? 'selected' : ''}>缩放</option>
             <option value="none" ${scene.transition === 'none' ? 'selected' : ''}>无</option>
           </select>
         </div>
@@ -375,13 +492,6 @@
 
     bind('prop-name', 'name');
     bind('prop-duration', 'duration', v => Math.max(1, parseFloat(v) || 4));
-    bind('prop-title', 'title');
-    bind('prop-subtitle', 'subtitle');
-    bind('prop-title-color', 'titleColor');
-    bind('prop-title-color-text', 'titleColor');
-    bind('prop-sub-color', 'subtitleColor');
-    bind('prop-sub-color-text', 'subtitleColor');
-    bind('prop-text-delay', 'textDelay', parseFloat);
     bind('prop-bg', 'bgColor');
     bind('prop-bg-text', 'bgColor');
     bind('prop-transition', 'transition');
@@ -394,9 +504,60 @@
       picker.addEventListener('input', () => { text.value = picker.value; });
       text.addEventListener('input', () => { picker.value = text.value; });
     };
-    syncColor('prop-title-color', 'prop-title-color-text');
-    syncColor('prop-sub-color', 'prop-sub-color-text');
     syncColor('prop-bg', 'prop-bg-text');
+
+    // ---- Text Blocks 事件绑定 ----
+    // 添加文字块按钮
+    const addBlockBtn = document.getElementById('btn-add-text-block');
+    if (addBlockBtn) {
+      addBlockBtn.addEventListener('click', () => {
+        const blocks = scene.textBlocks || [];
+        blocks.push({
+          text: '',
+          position: 'bottom',
+          fontSize: 'large',
+          color: '#1a1a1a',
+          animation: 'fade',
+          delay: 0.7,
+        });
+        timeline.updateScene(scene.id, { textBlocks: blocks });
+      });
+    }
+
+    // 删除文字块
+    panelBody.querySelectorAll('.btn-delete-block').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.index);
+        const blocks = [...(scene.textBlocks || [])];
+        blocks.splice(idx, 1);
+        timeline.updateScene(scene.id, { textBlocks: blocks });
+      });
+    });
+
+    // 文字块属性变更
+    const updateBlock = (className, prop, transform) => {
+      panelBody.querySelectorAll('.' + className).forEach(el => {
+        const handler = () => {
+          const idx = parseInt(el.dataset.index);
+          const blocks = [...(scene.textBlocks || [])];
+          if (blocks[idx]) {
+            blocks[idx] = { ...blocks[idx], [prop]: transform ? transform(el.value) : el.value };
+            // 同步更新向后兼容字段
+            syncTextBlocksToLegacy(scene, blocks);
+            timeline.updateScene(scene.id, { textBlocks: blocks });
+          }
+        };
+        el.addEventListener('input', handler);
+        el.addEventListener('change', handler);
+      });
+    };
+
+    updateBlock('block-text', 'text');
+    updateBlock('block-position', 'position');
+    updateBlock('block-font-size', 'fontSize');
+    updateBlock('block-color', 'color');
+    updateBlock('block-animation', 'animation');
+    updateBlock('block-delay', 'delay', parseFloat);
 
     // Replace SVG
     const replaceBtn = document.getElementById('btn-replace-svg');
@@ -485,29 +646,74 @@
   // ---- Render Text Overlay ----
   function renderTextOverlay(scene, progress) {
     textOverlay.innerHTML = '';
+    textOverlay.classList.remove('centered');
 
-    if (scene.type === 'text') {
-      textOverlay.classList.add('centered');
+    // 确保 textBlocks 存在
+    Timeline.migrateScene(scene);
+    const blocks = scene.textBlocks || [];
+
+    if (blocks.length === 0) return;
+
+    // 按位置分组
+    const groups = { top: [], center: [], bottom: [] };
+    blocks.forEach(block => {
+      const pos = block.position || 'bottom';
+      if (!groups[pos]) groups[pos] = [];
+      groups[pos].push(block);
+    });
+
+    // 渲染每个位置组
+    for (const [pos, posBlocks] of Object.entries(groups)) {
+      if (posBlocks.length === 0) continue;
+
+      const container = document.createElement('div');
+      container.className = 'text-block-' + pos;
+      textOverlay.appendChild(container);
+
+      posBlocks.forEach(block => {
+        const showText = progress >= (block.delay || 0);
+        const el = document.createElement('div');
+
+        // 动画 class
+        let animClass = '';
+        if (block.animation === 'typewriter') animClass = ' typewriter';
+        else if (block.animation === 'slide-up') animClass = ' slide-up';
+        else if (block.animation === 'bounce') animClass = ' bounce';
+        else if (block.animation === 'none') animClass = ' anim-none';
+
+        // 字号 class
+        const sizeClass = ' text-size-' + (block.fontSize || 'large');
+
+        el.className = 'text-line' + sizeClass + animClass + (showText ? ' visible' : '');
+        el.style.color = block.color || '#1a1a1a';
+        el.textContent = block.text || '';
+
+        // 打字机效果：设置字符数 CSS 变量
+        if (block.animation === 'typewriter') {
+          el.style.setProperty('--char-count', (block.text || '').length);
+        }
+
+        container.appendChild(el);
+      });
+    }
+  }
+
+  /**
+   * 同步 textBlocks 到向后兼容的 title/subtitle 字段
+   */
+  function syncTextBlocksToLegacy(scene, blocks) {
+    if (blocks.length > 0) {
+      scene.title = blocks[0].text || '';
+      scene.titleColor = blocks[0].color || '#1a1a1a';
+      scene.textDelay = blocks[0].delay || 0;
     } else {
-      textOverlay.classList.remove('centered');
+      scene.title = '';
     }
-
-    const showText = progress >= scene.textDelay;
-
-    if (scene.title) {
-      const el = document.createElement('div');
-      el.className = 'text-line text-title' + (showText ? ' visible' : '');
-      el.style.color = scene.titleColor;
-      el.textContent = scene.title;
-      textOverlay.appendChild(el);
-    }
-
-    if (scene.subtitle) {
-      const el = document.createElement('div');
-      el.className = 'text-line text-subtitle' + (showText ? ' visible' : '');
-      el.style.color = scene.subtitleColor;
-      el.textContent = scene.subtitle;
-      textOverlay.appendChild(el);
+    if (blocks.length > 1) {
+      scene.subtitle = blocks[1].text || '';
+      scene.subtitleColor = blocks[1].color || '#555555';
+    } else {
+      scene.subtitle = '';
     }
   }
 
@@ -585,15 +791,55 @@
 
     // Transition
     const prevScene = index > 0 ? timeline.scenes[index - 1] : null;
-    if (prevScene && prevScene.transition === 'fade' && progress < 0.05) {
+    const transition = prevScene ? prevScene.transition : 'none';
+
+    // 清除所有转场 class
+    transitionOverlay.classList.remove('active', 'wipe-enter', 'wipe-exit', 'slide-enter', 'slide-exit', 'zoom-enter');
+    transitionOverlay.style.opacity = '';
+
+    if (transition !== 'none' && progress < 0.05) {
       transitionOverlay.style.background = scene.bgColor;
-      transitionOverlay.classList.add('active');
-      setTimeout(() => {
-        setupScene(scene);
-        transitionOverlay.classList.remove('active');
-      }, 200);
+
+      if (transition === 'fade') {
+        transitionOverlay.classList.add('active');
+        setTimeout(() => {
+          setupScene(scene);
+          transitionOverlay.classList.remove('active');
+        }, 200);
+      } else if (transition === 'wipe') {
+        transitionOverlay.style.opacity = '1';
+        transitionOverlay.classList.add('wipe-enter');
+        setTimeout(() => {
+          setupScene(scene);
+          transitionOverlay.classList.remove('wipe-enter');
+          transitionOverlay.classList.add('wipe-exit');
+          setTimeout(() => {
+            transitionOverlay.classList.remove('wipe-exit');
+            transitionOverlay.style.opacity = '';
+          }, 500);
+        }, 500);
+      } else if (transition === 'slide') {
+        transitionOverlay.style.opacity = '1';
+        transitionOverlay.classList.add('slide-enter');
+        setTimeout(() => {
+          setupScene(scene);
+          transitionOverlay.classList.remove('slide-enter');
+          transitionOverlay.classList.add('slide-exit');
+          setTimeout(() => {
+            transitionOverlay.classList.remove('slide-exit');
+            transitionOverlay.style.opacity = '';
+          }, 400);
+        }, 400);
+      } else if (transition === 'zoom') {
+        transitionOverlay.style.opacity = '1';
+        transitionOverlay.classList.add('zoom-enter');
+        setTimeout(() => {
+          setupScene(scene);
+          transitionOverlay.classList.remove('zoom-enter');
+          transitionOverlay.style.opacity = '';
+        }, 400);
+      }
     } else {
-      transitionOverlay.classList.remove('active');
       setupScene(scene);
     }
   }
@@ -781,26 +1027,54 @@
             await Exporter.drawSVGToCanvas(ctx, svgClone, w * padding, h * padding, w * 0.7, h * 0.7);
           }
 
-          if (progress >= scene.textDelay) {
-            const textAlpha = Math.min(1, (progress - scene.textDelay) / 0.1);
-            ctx.globalAlpha = textAlpha;
+          // 渲染多文字块
+          Timeline.migrateScene(scene);
+          const blocks = scene.textBlocks || [];
+          const fontSizeMap = { large: Math.round(w / 30), medium: Math.round(w / 45), small: Math.round(w / 60) };
+          const posYMap = {
+            top: { base: h * 0.08, step: 0 },
+            center: { base: h * 0.45, step: 0 },
+            bottom: { base: h * 0.85, step: 0 },
+          };
 
-            if (scene.title) {
-              ctx.font = 'bold ' + Math.round(w / 30) + 'px -apple-system, "PingFang SC", sans-serif';
-              ctx.fillStyle = scene.titleColor;
-              ctx.textAlign = 'center';
-              ctx.fillText(scene.title, w / 2, scene.type === 'text' ? h * 0.45 : h * 0.88);
-            }
+          blocks.forEach(block => {
+            if (!block.text) return;
+            const delay = block.delay || 0;
+            if (progress < delay) return;
 
-            if (scene.subtitle) {
-              ctx.font = Math.round(w / 50) + 'px -apple-system, "PingFang SC", sans-serif';
-              ctx.fillStyle = scene.subtitleColor;
-              ctx.textAlign = 'center';
-              ctx.fillText(scene.subtitle, w / 2, scene.type === 'text' ? h * 0.55 : h * 0.93);
+            const fontSize = fontSizeMap[block.fontSize] || fontSizeMap.large;
+            const isBold = block.fontSize === 'large';
+            ctx.font = (isBold ? 'bold ' : '') + fontSize + 'px -apple-system, "PingFang SC", sans-serif';
+            ctx.fillStyle = block.color || '#1a1a1a';
+            ctx.textAlign = 'center';
+
+            const pos = block.position || 'bottom';
+            const posInfo = posYMap[pos];
+            const y = posInfo.base + posInfo.step * (fontSize + 8);
+            posInfo.step++;
+
+            // 动画处理
+            if (block.animation === 'typewriter') {
+              // 打字机：逐字显示
+              const elapsed = progress - delay;
+              const typeDuration = 0.15; // 15% 的场景进度内完成打字
+              const charRatio = Math.min(1, elapsed / typeDuration);
+              const charCount = Math.ceil(charRatio * block.text.length);
+              const visibleText = block.text.substring(0, charCount);
+              ctx.globalAlpha = 1;
+              ctx.fillText(visibleText, w / 2, y);
+            } else if (block.animation === 'none') {
+              ctx.globalAlpha = 1;
+              ctx.fillText(block.text, w / 2, y);
+            } else {
+              // fade / slide-up / bounce — 在 canvas 上统一用 alpha 渐变
+              const textAlpha = Math.min(1, (progress - delay) / 0.1);
+              ctx.globalAlpha = textAlpha;
+              ctx.fillText(block.text, w / 2, y);
             }
 
             ctx.globalAlpha = 1;
-          }
+          });
         },
       });
 
@@ -817,6 +1091,42 @@
     }
   }
 
+  // ---- Template Selector ----
+  var templateModal = document.getElementById('template-modal');
+  var templateGrid = document.getElementById('template-grid');
+
+  document.getElementById('btn-templates').addEventListener('click', function() {
+    templateModal.hidden = false;
+    renderTemplates();
+  });
+
+  document.getElementById('btn-close-templates').addEventListener('click', function() {
+    templateModal.hidden = true;
+  });
+
+  function renderTemplates() {
+    templateGrid.innerHTML = '';
+    Templates.list.forEach(function(tmpl) {
+      var card = document.createElement('div');
+      card.className = 'template-card';
+      card.innerHTML = '<div class="template-card-icon">' + tmpl.icon + '</div>' +
+        '<div class="template-card-name">' + tmpl.name + '</div>' +
+        '<div class="template-card-desc">' + tmpl.description + '</div>' +
+        '<div class="template-card-scenes">' + tmpl.scenes.length + ' 个场景</div>';
+      card.addEventListener('click', function() {
+        Templates.apply(tmpl.id, timeline);
+        templateModal.hidden = true;
+        globalStatus.textContent = '已应用模板：' + tmpl.name;
+      });
+      templateGrid.appendChild(card);
+    });
+  }
+
+  // ---- Audio Sync in Playback ----
+  // 在 playAll 的 tick 中已有 audioManager.play()
+  // 这里增强：每帧同步音频时间防止漂移
+  var _origPlayAll = playAll;
+
   // ---- Load Demo on Start ----
   async function loadDemo() {
     try {
@@ -831,6 +1141,10 @@
         subtitle: '像手在纸上慢慢画出来',
         duration: 3,
         textDelay: 0.1,
+        textBlocks: [
+          { text: 'SVG Draw Motion', position: 'center', fontSize: 'large', color: '#1a1a1a', animation: 'fade', delay: 0.1 },
+          { text: '像手在纸上慢慢画出来', position: 'center', fontSize: 'medium', color: '#555555', animation: 'fade', delay: 0.1 },
+        ],
       });
       // 添加 SVG 绘制场景
       const svgScene = timeline.addSVGScene(svgText, '灯泡');
@@ -839,6 +1153,10 @@
         subtitle: '灯丝 · 玻璃罩 · 底座',
         duration: 10,
         textDelay: 0.75,
+        textBlocks: [
+          { text: '灯泡的结构', position: 'bottom', fontSize: 'large', color: '#1a1a1a', animation: 'fade', delay: 0.75 },
+          { text: '灯丝 · 玻璃罩 · 底座', position: 'bottom', fontSize: 'medium', color: '#555555', animation: 'fade', delay: 0.75 },
+        ],
       });
       // 选中第一个场景
       timeline.selectScene(intro.id);

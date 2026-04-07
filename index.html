@@ -74,6 +74,8 @@
       <div class="timeline-controls">
         <button id="btn-add-scene" class="tl-btn">+ 添加场景</button>
         <button id="btn-add-text-scene" class="tl-btn">+ 纯文字场景</button>
+        <button id="btn-templates" class="tl-btn">🎬 模板</button>
+        <button id="btn-asset-lib" class="tl-btn">📦 素材库</button>
         <input type="file" id="file-input" accept=".svg" multiple hidden>
       </div>
       <div class="timeline-track" id="timeline-track">
@@ -122,6 +124,27 @@
         </div>
       </div>
     </div>
+    <!-- 素材库弹窗 -->
+    <div class="asset-modal" id="asset-modal" hidden>
+      <div class="asset-dialog">
+        <div class="asset-header">
+          <h3>SVG 素材库</h3>
+          <button id="btn-close-assets" class="tb-btn">关闭</button>
+        </div>
+        <div class="asset-categories" id="asset-categories"></div>
+        <div class="asset-grid" id="asset-grid"></div>
+      </div>
+    </div>
+    <!-- 模板选择弹窗 -->
+    <div class="template-modal" id="template-modal" hidden>
+      <div class="template-dialog">
+        <div class="template-header">
+          <h3>选择模板</h3>
+          <button id="btn-close-templates" class="tb-btn">关闭</button>
+        </div>
+        <div class="template-grid" id="template-grid"></div>
+      </div>
+    </div>
   </div>
 
   <script src="js/svg-parser.js"></script>
@@ -131,6 +154,9 @@
   <script src="js/project-manager.js"></script>
   <script src="js/history.js"></script>
   <script src="js/audio-manager.js"></script>
+  <script src="js/asset-library.js"></script>
+  <script src="js/templates.js"></script>
+  <script src="js/keyframe-editor.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

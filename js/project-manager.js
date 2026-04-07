@@ -56,7 +56,7 @@ const ProjectManager = {
 
           // 恢复场景数据（保留所有字段，仅补齐缺失的必要默认值）
           data.scenes.forEach(s => {
-            timeline.scenes.push(Object.assign({
+            const scene = Object.assign({
               id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
               type: 'text',
               name: '未命名',
@@ -70,7 +70,11 @@ const ProjectManager = {
               transition: 'fade',
               bgColor: '#f0ece7',
               audio: null,
-            }, s));
+              textBlocks: null,
+            }, s);
+            // 迁移旧格式场景
+            Timeline.migrateScene(scene);
+            timeline.scenes.push(scene);
           });
 
           // 选中第一个场景

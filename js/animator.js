@@ -36,15 +36,16 @@ class Animator {
   /**
    * 加载解析后的 SVG 数据
    */
-  load(parsed) {
+  load(parsed, pathSettings) {
     this.stop();
     this.container.innerHTML = '';
 
     this.svgElement = parsed.svgElement;
     this.strokes = parsed.strokes;
     this.fills = parsed.fills;
+    this.pathSettings = pathSettings || null; // 逐路径控制参数
 
-    // 计算总长度和基准时长
+    // 计算总长度和基准时长（考虑逐路径速度和延迟）
     this.totalLength = this.strokes.reduce((sum, s) => sum + s.length, 0);
     // 基准速度：每秒绘制 80 单位长度，最少 8 秒，最多 30 秒
     this.baseDuration = Math.max(8000, Math.min(30000, (this.totalLength / 80) * 1000));
@@ -202,31 +203,41 @@ class Animator {
     const strokeProgress = Math.min(1, progress / strokePhase);
     const fillProgress = progress > strokePhase ? (progress - strokePhase) / (1 - strokePhase) : 0;
 
-    // 计算当前已绘制的总长度
-    const drawnLength = strokeProgress * this.totalLength;
-    let accumulated = 0;
-    let lastVisiblePath = null;
-    let lastDrawnRatio = 0;
+    // 计算每条路径的加权长度（考虑逐路径速度设置）
+    const ps = this.pathSettings;
+    let weightedTotal = 0;
+    const weights = this.strokes.map(function(s, i) {
+      var setting = ps && ps[i] ? ps[i] : null;
+      var speedFactor = setting ? (1 / Math.max(0.1, setting.speed || 1)) : 1;
+      var delayW = setting ? (setting.delay || 0) * 80 : 0;
+      var pauseW = setting ? (setting.pause || 0) * 80 : 0;
+      var w = s.length * speedFactor + delayW + pauseW;
+      weightedTotal += w;
+      return { total: w, delay: delayW, pause: pauseW, draw: s.length * speedFactor };
+    });
 
-    this.strokes.forEach(s => {
-      const pathStart = accumulated;
-      const pathEnd = accumulated + s.length;
+    var drawnWeight = strokeProgress * weightedTotal;
+    var accumulated = 0;
+    var lastVisiblePath = null;
+    var lastDrawnRatio = 0;
 
-      if (drawnLength >= pathEnd) {
-        // 路径已完全绘制
+    this.strokes.forEach(function(s, i) {
+      var w = weights[i];
+      var pathStart = accumulated + w.delay;
+      var pathEnd = pathStart + w.draw;
+
+      if (drawnWeight >= pathEnd + w.pause) {
         s.element.style.strokeDashoffset = 0;
-      } else if (drawnLength > pathStart) {
-        // 路径正在绘制中
-        const pathProgress = (drawnLength - pathStart) / s.length;
+      } else if (drawnWeight > pathStart && drawnWeight <= pathEnd) {
+        var pathProgress = (drawnWeight - pathStart) / w.draw;
         s.element.style.strokeDashoffset = s.length * (1 - pathProgress);
         lastVisiblePath = s;
         lastDrawnRatio = pathProgress;
       } else {
-        // 路径尚未开始
         s.element.style.strokeDashoffset = s.length;
       }
 
-      accumulated += s.length;
+      accumulated += w.total;
     });
 
     // 更新笔尖位置

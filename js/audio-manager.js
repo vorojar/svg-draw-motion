@@ -152,6 +152,44 @@ class AudioManager {
   }
 
   /**
+   * 同步音频与播放时间（每帧调用，修正漂移）
+   * @param {number} globalTime - 全局时间（秒）
+   * @param {Object} scene - 当前场景
+   * @param {number} sceneStartTime - 场景起始时间
+   */
+  sync(globalTime, scene, sceneStartTime) {
+    // BGM 时间同步（容忍 0.3s 漂移）
+    if (this.bgmAudio && !this.bgmAudio.paused) {
+      const expectedTime = globalTime % (this.bgmAudio.duration || 1);
+      if (Math.abs(this.bgmAudio.currentTime - expectedTime) > 0.3) {
+        this.bgmAudio.currentTime = expectedTime;
+      }
+    }
+
+    // 场景配音时间同步
+    if (this.sceneAudio && !this.sceneAudio.paused && scene) {
+      const sceneElapsed = globalTime - sceneStartTime;
+      if (Math.abs(this.sceneAudio.currentTime - sceneElapsed) > 0.3) {
+        this.sceneAudio.currentTime = Math.max(0, sceneElapsed);
+      }
+    }
+  }
+
+  /**
+   * 获取当前音频播放状态（用于 UI 指示）
+   * @returns {{ bgmPlaying: boolean, narrationPlaying: boolean, narrationProgress: number }}
+   */
+  getPlaybackState() {
+    return {
+      bgmPlaying: this.bgmAudio ? !this.bgmAudio.paused : false,
+      narrationPlaying: this.sceneAudio ? !this.sceneAudio.paused : false,
+      narrationProgress: this.sceneAudio && this.sceneAudio.duration
+        ? this.sceneAudio.currentTime / this.sceneAudio.duration
+        : 0,
+    };
+  }
+
+  /**
    * 获取 BGM 数据（用于序列化）
    * @returns {Object|null}
    */

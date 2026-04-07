@@ -30,6 +30,8 @@ class Timeline {
       transition: 'fade',   // fade | none
       bgColor: '#f0ece7',
       audio: null,           // { base64, name, duration } — 场景配音
+      pathSettings: null,    // [{ speed: 1, delay: 0, pause: 0 }] — 逐路径控制
+      textBlocks: [],        // 文字块数组
     };
     this.scenes.push(scene);
     if (this.currentIndex === -1) this.currentIndex = 0;
@@ -55,6 +57,11 @@ class Timeline {
       transition: 'fade',
       bgColor: '#f0ece7',
       audio: null,           // { base64, name, duration } — 场景配音
+      pathSettings: null,    // [{ speed: 1, delay: 0, pause: 0 }] — 逐路径控制
+      textBlocks: [
+        { text: '标题文字', position: 'center', fontSize: 'large', color: '#1a1a1a', animation: 'fade', delay: 0.1 },
+        { text: '副标题或说明文字', position: 'center', fontSize: 'medium', color: '#555555', animation: 'fade', delay: 0.1 },
+      ],
     };
     this.scenes.push(scene);
     if (this.currentIndex === -1) this.currentIndex = 0;
@@ -96,6 +103,18 @@ class Timeline {
     const scene = this.scenes.find(s => s.id === id);
     if (!scene) return;
     Object.assign(scene, props);
+    this._emit();
+  }
+
+  /**
+   * 拖拽重新排序场景
+   */
+  reorderScene(id, newIndex) {
+    const oldIdx = this.scenes.findIndex(s => s.id === id);
+    if (oldIdx === -1 || newIndex === oldIdx) return;
+    const [scene] = this.scenes.splice(oldIdx, 1);
+    this.scenes.splice(newIndex, 0, scene);
+    this.currentIndex = newIndex;
     this._emit();
   }
 
@@ -150,5 +169,35 @@ class Timeline {
 
   _emit() {
     if (this._onChange) this._onChange();
+  }
+
+  /**
+   * 迁移旧格式场景：将 title/subtitle 转为 textBlocks
+   */
+  static migrateScene(scene) {
+    if (!scene.textBlocks) {
+      scene.textBlocks = [];
+      if (scene.title) {
+        scene.textBlocks.push({
+          text: scene.title,
+          position: scene.type === 'text' ? 'center' : 'bottom',
+          fontSize: 'large',
+          color: scene.titleColor || '#1a1a1a',
+          animation: 'fade',
+          delay: scene.textDelay || 0.7,
+        });
+      }
+      if (scene.subtitle) {
+        scene.textBlocks.push({
+          text: scene.subtitle,
+          position: scene.type === 'text' ? 'center' : 'bottom',
+          fontSize: 'medium',
+          color: scene.subtitleColor || '#555555',
+          animation: 'fade',
+          delay: scene.textDelay || 0.7,
+        });
+      }
+    }
+    return scene;
   }
 }
