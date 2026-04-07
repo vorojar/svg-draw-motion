@@ -620,6 +620,8 @@
     textOverlay.innerHTML = '';
     textOverlay.className = '';
     textOverlay.id = 'text-overlay';
+    _lastTextSceneId = null;
+    _textBlockEls = [];
     penTip.classList.remove('visible');
     transitionOverlay.classList.remove('active');
 
@@ -644,58 +646,82 @@
   }
 
   // ---- Render Text Overlay ----
-  function renderTextOverlay(scene, progress) {
-    textOverlay.innerHTML = '';
-    textOverlay.classList.remove('centered');
+  // 缓存上一次渲染的文字块场景 ID，避免每帧重建 DOM
+  let _lastTextSceneId = null;
+  let _textBlockEls = [];
 
-    // 确保 textBlocks 存在
+  function renderTextOverlay(scene, progress) {
     Timeline.migrateScene(scene);
     const blocks = scene.textBlocks || [];
 
-    if (blocks.length === 0) return;
+    // 场景变化时才重建 DOM
+    if (scene.id !== _lastTextSceneId) {
+      _lastTextSceneId = scene.id;
+      _textBlockEls = [];
+      textOverlay.innerHTML = '';
+      textOverlay.classList.remove('centered');
 
-    // 按位置分组
-    const groups = { top: [], center: [], bottom: [] };
-    blocks.forEach(block => {
-      const pos = block.position || 'bottom';
-      if (!groups[pos]) groups[pos] = [];
-      groups[pos].push(block);
-    });
+      if (blocks.length === 0) return;
 
-    // 渲染每个位置组
-    for (const [pos, posBlocks] of Object.entries(groups)) {
-      if (posBlocks.length === 0) continue;
-
-      const container = document.createElement('div');
-      container.className = 'text-block-' + pos;
-      textOverlay.appendChild(container);
-
-      posBlocks.forEach(block => {
-        const showText = progress >= (block.delay || 0);
-        const el = document.createElement('div');
-
-        // 动画 class
-        let animClass = '';
-        if (block.animation === 'typewriter') animClass = ' typewriter';
-        else if (block.animation === 'slide-up') animClass = ' slide-up';
-        else if (block.animation === 'bounce') animClass = ' bounce';
-        else if (block.animation === 'none') animClass = ' anim-none';
-
-        // 字号 class
-        const sizeClass = ' text-size-' + (block.fontSize || 'large');
-
-        el.className = 'text-line' + sizeClass + animClass + (showText ? ' visible' : '');
-        el.style.color = block.color || '#1a1a1a';
-        el.textContent = block.text || '';
-
-        // 打字机效果：设置字符数 CSS 变量
-        if (block.animation === 'typewriter') {
-          el.style.setProperty('--char-count', (block.text || '').length);
-        }
-
-        container.appendChild(el);
+      // 按位置分组
+      var groups = { top: [], center: [], bottom: [] };
+      blocks.forEach(function(block, idx) {
+        var pos = block.position || 'bottom';
+        if (!groups[pos]) groups[pos] = [];
+        groups[pos].push({ block: block, idx: idx });
       });
+
+      for (var pos in groups) {
+        var posBlocks = groups[pos];
+        if (posBlocks.length === 0) continue;
+
+        var container = document.createElement('div');
+        container.className = 'text-block-' + pos;
+        textOverlay.appendChild(container);
+
+        posBlocks.forEach(function(item) {
+          var block = item.block;
+          var el = document.createElement('div');
+
+          var animClass = '';
+          if (block.animation === 'typewriter') animClass = ' typewriter';
+          else if (block.animation === 'slide-up') animClass = ' slide-up';
+          else if (block.animation === 'bounce') animClass = ' bounce';
+          else if (block.animation === 'none') animClass = ' anim-none';
+
+          var sizeClass = ' text-size-' + (block.fontSize || 'large');
+
+          // 初始状态不加 visible，让 CSS 动画有起始态
+          el.className = 'text-line' + sizeClass + animClass;
+          el.style.color = block.color || '#1a1a1a';
+          el.textContent = block.text || '';
+
+          if (block.animation === 'typewriter') {
+            el.style.setProperty('--char-count', (block.text || '').length);
+          }
+
+          container.appendChild(el);
+          _textBlockEls.push({ el: el, delay: block.delay || 0, shown: false });
+        });
+      }
     }
+
+    // 每帧只更新 visible 状态（不重建 DOM）
+    _textBlockEls.forEach(function(item) {
+      var shouldShow = progress >= item.delay;
+      if (shouldShow && !item.shown) {
+        // 首次显示：添加 visible，触发 CSS 动画
+        item.shown = true;
+        // 用 rAF 确保浏览器先渲染初始态，再添加 visible 触发动画
+        requestAnimationFrame(function() {
+          item.el.classList.add('visible');
+        });
+      } else if (!shouldShow && item.shown) {
+        // 回退（比如 seek 到更早的时间）
+        item.shown = false;
+        item.el.classList.remove('visible');
+      }
+    });
   }
 
   /**
