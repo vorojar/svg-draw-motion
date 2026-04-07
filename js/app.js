@@ -620,8 +620,7 @@
     textOverlay.innerHTML = '';
     textOverlay.className = '';
     textOverlay.id = 'text-overlay';
-    _lastTextSceneId = null;
-    _textBlockEls = [];
+    resetTextOverlay();
     penTip.classList.remove('visible');
     transitionOverlay.classList.remove('active');
 
@@ -646,41 +645,38 @@
   }
 
   // ---- Render Text Overlay ----
-  // 缓存上一次渲染的文字块场景 ID，避免每帧重建 DOM
-  let _lastTextSceneId = null;
+  let _textSceneRendered = null; // 当前已渲染的场景 ID
   let _textBlockEls = [];
 
   function renderTextOverlay(scene, progress) {
     Timeline.migrateScene(scene);
-    const blocks = scene.textBlocks || [];
+    var blocks = scene.textBlocks || [];
 
-    // 场景变化时才重建 DOM
-    if (scene.id !== _lastTextSceneId) {
-      _lastTextSceneId = scene.id;
+    // 场景变化或首次渲染时重建 DOM
+    if (scene.id !== _textSceneRendered) {
+      _textSceneRendered = scene.id;
       _textBlockEls = [];
       textOverlay.innerHTML = '';
       textOverlay.classList.remove('centered');
 
       if (blocks.length === 0) return;
 
-      // 按位置分组
       var groups = { top: [], center: [], bottom: [] };
-      blocks.forEach(function(block, idx) {
+      blocks.forEach(function(block) {
         var pos = block.position || 'bottom';
         if (!groups[pos]) groups[pos] = [];
-        groups[pos].push({ block: block, idx: idx });
+        groups[pos].push(block);
       });
 
-      for (var pos in groups) {
+      ['top', 'center', 'bottom'].forEach(function(pos) {
         var posBlocks = groups[pos];
-        if (posBlocks.length === 0) continue;
+        if (posBlocks.length === 0) return;
 
         var container = document.createElement('div');
         container.className = 'text-block-' + pos;
         textOverlay.appendChild(container);
 
-        posBlocks.forEach(function(item) {
-          var block = item.block;
+        posBlocks.forEach(function(block) {
           var el = document.createElement('div');
 
           var animClass = '';
@@ -691,7 +687,6 @@
 
           var sizeClass = ' text-size-' + (block.fontSize || 'large');
 
-          // 初始状态不加 visible，让 CSS 动画有起始态
           el.className = 'text-line' + sizeClass + animClass;
           el.style.color = block.color || '#1a1a1a';
           el.textContent = block.text || '';
@@ -701,27 +696,27 @@
           }
 
           container.appendChild(el);
-          _textBlockEls.push({ el: el, delay: block.delay || 0, shown: false });
+          _textBlockEls.push({ el: el, delay: block.delay || 0, wasVisible: false });
         });
-      }
+      });
     }
 
-    // 每帧只更新 visible 状态（不重建 DOM）
+    // 每帧更新可见性
     _textBlockEls.forEach(function(item) {
       var shouldShow = progress >= item.delay;
-      if (shouldShow && !item.shown) {
-        // 首次显示：添加 visible，触发 CSS 动画
-        item.shown = true;
-        // 用 rAF 确保浏览器先渲染初始态，再添加 visible 触发动画
-        requestAnimationFrame(function() {
-          item.el.classList.add('visible');
-        });
-      } else if (!shouldShow && item.shown) {
-        // 回退（比如 seek 到更早的时间）
-        item.shown = false;
+      if (shouldShow && !item.wasVisible) {
+        item.wasVisible = true;
+        item.el.classList.add('visible');
+      } else if (!shouldShow && item.wasVisible) {
+        item.wasVisible = false;
         item.el.classList.remove('visible');
       }
     });
+  }
+
+  function resetTextOverlay() {
+    _textSceneRendered = null;
+    _textBlockEls = [];
   }
 
   /**
@@ -868,11 +863,15 @@
     } else {
       setupScene(scene);
     }
+
+    // 切换场景后立即渲染文字，不等下一帧
+    updateSceneProgress(scene, progress);
   }
 
   function setupScene(scene) {
     svgContainer.innerHTML = '';
     textOverlay.innerHTML = '';
+    resetTextOverlay();
     previewCanvas.style.background = scene.bgColor;
 
     if (scene.type === 'svg' && scene.svgString) {
