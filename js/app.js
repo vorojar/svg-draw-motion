@@ -221,6 +221,7 @@
         audioManager.setBGM(null);
         btnBgm.textContent = '♪ 背景音乐';
         globalStatus.textContent = '已移除背景音乐';
+        autoSave();
       }
     } else {
       bgmInput.click();
@@ -235,6 +236,7 @@
       audioManager.setBGM(data);
       btnBgm.textContent = '♪ ' + data.name;
       globalStatus.textContent = '已设置背景音乐: ' + data.name;
+      autoSave();
     } catch (err) {
       globalStatus.textContent = '音频加载失败: ' + err.message;
     }
@@ -1206,7 +1208,11 @@
         timeline.scenes.push(scene);
       });
       if (timeline.scenes.length > 0) timeline.currentIndex = 0;
-      if (data.bgm) audioManager.setBGM(data.bgm);
+      if (data.bgm) {
+        audioManager.setBGM(data.bgm);
+        var bgmBtn = document.getElementById('btn-bgm');
+        if (bgmBtn) bgmBtn.textContent = '♪ ' + data.bgm.name;
+      }
       timeline._emit();
       return true;
     } catch (e) {
