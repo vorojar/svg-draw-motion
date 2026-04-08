@@ -942,109 +942,187 @@
     progressEl.hidden = false;
     startBtn.disabled = true;
 
-    var previewEl = document.getElementById('preview-canvas');
     var totalDuration = timeline.totalDuration;
     var fps = 30;
     var totalFrames = Math.ceil(totalDuration * fps);
-    var exportSceneIdx = -1;
 
     var exporter = new Exporter();
-    exporter.onProgress(function(p) {
-      barEl.style.width = (p * 100) + '%';
+    exporter.onProgress(function(p) { barEl.style.width = (p * 100) + '%'; });
+
+    // 预解析所有 SVG 场景
+    var parsedScenes = timeline.scenes.map(function(scene) {
+      if (scene.type === 'svg' && scene.svgString) {
+        try { return SVGParser.parse(scene.svgString); }
+        catch (e) { return null; }
+      }
+      return null;
     });
 
-    // 截取预览 DOM 到 canvas 的函数
-    function captureFrame(targetCanvas, frameIndex) {
-      return new Promise(function(resolve) {
-        var currentTime = frameIndex / fps;
-        var loc = timeline.getSceneAtTime(currentTime);
-
-        if (loc) {
-          if (loc.sceneIndex !== exportSceneIdx) {
-            exportSceneIdx = loc.sceneIndex;
-            setupScene(loc.scene);
-          }
-          updateSceneProgress(loc.scene, loc.sceneProgress);
-        }
-
-        // 让 DOM 更新一帧
-        requestAnimationFrame(function() {
-          var rect = previewEl.getBoundingClientRect();
-          var ctx = targetCanvas.getContext('2d');
-
-          // 克隆 DOM 并内联样式
-          var clone = previewEl.cloneNode(true);
-          clone.style.width = rect.width + 'px';
-          clone.style.height = rect.height + 'px';
-          clone.style.borderRadius = '0';
-          clone.style.margin = '0';
-
-          inlineAllStyles(previewEl, clone);
-
-          var svgStr = '<svg xmlns="http://www.w3.org/2000/svg" width="' + rect.width + '" height="' + rect.height + '">' +
-            '<foreignObject width="100%" height="100%">' +
-            new XMLSerializer().serializeToString(clone) +
-            '</foreignObject></svg>';
-
-          var blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-          var url = URL.createObjectURL(blob);
-          var img = new Image();
-          img.onload = function() {
-            ctx.drawImage(img, 0, 0, targetCanvas.width, targetCanvas.height);
-            URL.revokeObjectURL(url);
-            resolve();
-          };
-          img.onerror = function() {
-            URL.revokeObjectURL(url);
-            // 回退：填充背景色
-            ctx.fillStyle = loc ? loc.scene.bgColor : '#f0ece7';
-            ctx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
-            resolve();
-          };
-          img.src = url;
-        });
-      });
+    // 预加载所有 SVG 为 Image 对象
+    statusEl.textContent = '预加载 SVG...';
+    var svgImages = [];
+    for (var si = 0; si < timeline.scenes.length; si++) {
+      var sc = timeline.scenes[si];
+      if (sc.svgString) {
+        svgImages[si] = await Exporter.svgToImage(sc.svgString, exportW, exportH);
+      } else {
+        svgImages[si] = null;
+      }
     }
 
-    // 内联所有计算样式
-    function inlineAllStyles(source, target) {
-      var cs = getComputedStyle(source);
-      var props = ['color','font-size','font-weight','font-family','text-align',
-        'opacity','transform','background','background-color',
-        'display','flex-direction','align-items','justify-content',
-        'position','top','left','right','bottom','width','height',
-        'max-width','max-height','padding','margin','overflow','line-height',
-        'stroke-dasharray','stroke-dashoffset','stroke','stroke-width','fill',
-        'stroke-linecap','stroke-linejoin','visibility',
-        'box-shadow','border-radius','z-index','white-space',
-        'flex','gap','inset','border'];
-      props.forEach(function(p) {
-        try { target.style.setProperty(p, cs.getPropertyValue(p)); } catch(e) {}
-      });
-      for (var i = 0; i < source.children.length && i < target.children.length; i++) {
-        inlineAllStyles(source.children[i], target.children[i]);
+    // Canvas 2D 渲染函数
+    async function renderFrameToCanvas(ctx, w, h, currentTime) {
+      var loc = timeline.getSceneAtTime(currentTime);
+      if (!loc) return;
+
+      var scene = loc.scene;
+      var sceneIdx = loc.sceneIndex;
+      var progress = loc.sceneProgress;
+      var parsed = parsedScenes[sceneIdx];
+
+      // 1. 背景
+      ctx.fillStyle = scene.bgColor || '#f0ece7';
+      ctx.fillRect(0, 0, w, h);
+
+      // 2. SVG 绘制动画
+      if (parsed) {
+        // 克隆并应用动画进度
+        var svgClone = parsed.svgElement.cloneNode(true);
+        var strokePhase = 0.85;
+        var strokeProgress = Math.min(1, progress / strokePhase);
+        var fillProgress = progress > strokePhase ? (progress - strokePhase) / (1 - strokePhase) : 0;
+        var totalLength = parsed.strokes.reduce(function(sum, s) { return sum + s.length; }, 0);
+        var drawnLength = strokeProgress * totalLength;
+        var accumulated = 0;
+
+        // 应用 stroke 进度
+        parsed.strokes.forEach(function(s) {
+          // 通过 index 在克隆中找到对应元素
+          var allPaths = svgClone.querySelectorAll('path');
+          var el = allPaths[s.index];
+          if (!el) return;
+          el.style.strokeDasharray = s.length;
+          if (drawnLength >= accumulated + s.length) {
+            el.style.strokeDashoffset = 0;
+          } else if (drawnLength > accumulated) {
+            el.style.strokeDashoffset = s.length * (1 - (drawnLength - accumulated) / s.length);
+          } else {
+            el.style.strokeDashoffset = s.length;
+          }
+          el.setAttribute('fill', 'none');
+          accumulated += s.length;
+        });
+
+        // 应用 fill 进度
+        var fillCount = parsed.fills.length;
+        parsed.fills.forEach(function(f, i) {
+          var allPaths = svgClone.querySelectorAll('path');
+          var el = allPaths[f.index];
+          if (!el) return;
+          var itemStart = i / fillCount;
+          var itemEnd = (i + 1) / fillCount;
+          if (fillProgress >= itemEnd) {
+            el.style.opacity = f.originalOpacity;
+          } else if (fillProgress > itemStart) {
+            el.style.opacity = ((fillProgress - itemStart) / (itemEnd - itemStart) * parseFloat(f.originalOpacity)).toFixed(2);
+          } else {
+            el.style.opacity = '0';
+          }
+        });
+
+        // 将修改后的 SVG 渲染到 canvas
+        var serializer = new XMLSerializer();
+        var svgStr = serializer.serializeToString(svgClone);
+        var dataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
+
+        await new Promise(function(resolve) {
+          var img = new Image();
+          img.onload = function() {
+            // 居中绘制，保持宽高比
+            var vb = svgClone.viewBox.baseVal;
+            var svgW, svgH;
+            if (vb && vb.width > 0) {
+              var aspect = vb.width / vb.height;
+              var maxW = w * 0.65;
+              var maxH = h * 0.65;
+              if (maxW / aspect > maxH) {
+                svgH = maxH;
+                svgW = maxH * aspect;
+              } else {
+                svgW = maxW;
+                svgH = maxW / aspect;
+              }
+            } else {
+              svgW = w * 0.5;
+              svgH = h * 0.5;
+            }
+            var svgX = (w - svgW) / 2;
+            var svgY = (h - svgH) / 2 - h * 0.05;
+            ctx.drawImage(img, svgX, svgY, svgW, svgH);
+            resolve();
+          };
+          img.onerror = function() { resolve(); };
+          img.src = dataUrl;
+        });
       }
+
+      // 3. 文字
+      Timeline.migrateScene(scene);
+      var blocks = scene.textBlocks || [];
+      var fontSizes = { large: Math.round(w / 28), medium: Math.round(w / 42), small: Math.round(w / 58) };
+      var posCounters = { top: 0, center: 0, bottom: 0 };
+
+      blocks.forEach(function(block) {
+        if (!block.text) return;
+        var delay = block.delay || 0;
+        if (progress < delay) return;
+
+        var fontSize = fontSizes[block.fontSize] || fontSizes.large;
+        var isBold = block.fontSize === 'large';
+        ctx.font = (isBold ? 'bold ' : '') + fontSize + 'px -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif';
+        ctx.fillStyle = block.color || '#1a1a1a';
+        ctx.textAlign = 'center';
+
+        var pos = block.position || 'bottom';
+        var baseY = pos === 'top' ? h * 0.1 : pos === 'center' ? h * 0.45 : h * 0.82;
+        var y = baseY + posCounters[pos] * (fontSize + 10);
+        posCounters[pos]++;
+
+        // 动画
+        var elapsed = progress - delay;
+        if (block.animation === 'typewriter') {
+          var charRatio = Math.min(1, elapsed / 0.15);
+          var text = block.text.substring(0, Math.ceil(charRatio * block.text.length));
+          ctx.globalAlpha = 1;
+          ctx.fillText(text, w / 2, y);
+        } else if (block.animation === 'none') {
+          ctx.globalAlpha = 1;
+          ctx.fillText(block.text, w / 2, y);
+        } else {
+          // fade / slide-up / bounce
+          ctx.globalAlpha = Math.min(1, elapsed / 0.08);
+          ctx.fillText(block.text, w / 2, y);
+        }
+        ctx.globalAlpha = 1;
+      });
     }
 
     try {
       var blob;
-
       if (format === 'mp4' && await Exporter.supportsWebCodecs()) {
-        statusEl.textContent = '使用硬件 H.264 编码...';
+        statusEl.textContent = '硬件 H.264 编码...';
         blob = await exporter.exportMP4({
           width: exportW, height: exportH, fps: fps, totalFrames: totalFrames,
-          renderFrame: captureFrame,
+          renderFrame: renderFrameToCanvas,
           onStatus: function(t) { statusEl.textContent = t; },
         });
         Exporter.download(blob, 'svg-draw-motion.mp4');
         statusEl.textContent = '导出完成！MP4 已下载。';
       } else {
-        if (format === 'mp4') {
-          statusEl.textContent = '浏览器不支持 WebCodecs，使用 WebM 格式...';
-        }
+        if (format === 'mp4') statusEl.textContent = '浏览器不支持 WebCodecs，使用 WebM...';
         blob = await exporter.exportWebM({
           width: exportW, height: exportH, fps: fps, totalFrames: totalFrames,
-          renderFrame: captureFrame,
+          renderFrame: renderFrameToCanvas,
           onStatus: function(t) { statusEl.textContent = t; },
         });
         Exporter.download(blob, 'svg-draw-motion.webm');
@@ -1055,8 +1133,6 @@
       console.error('Export error:', err);
     } finally {
       startBtn.disabled = false;
-      exportSceneIdx = -1;
-      stopPlayback();
     }
   }
 
