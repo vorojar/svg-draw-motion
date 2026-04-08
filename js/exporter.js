@@ -23,7 +23,13 @@ class Exporter {
    * 通过 fetch + Blob URL 绕过所有跨域限制
    */
   async _loadFFmpeg(onStatus) {
-    if (Exporter._ffmpegInstance) return Exporter._ffmpegInstance;
+    // 每次都创建新实例，避免缓存的 Worker 状态异常
+    if (Exporter._ffmpegInstance) {
+      try {
+        Exporter._ffmpegInstance.terminate();
+      } catch(e) {}
+      Exporter._ffmpegInstance = null;
+    }
 
     onStatus('正在加载 ffmpeg.wasm（首次约需 30s）...');
 
