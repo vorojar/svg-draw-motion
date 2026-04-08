@@ -93,10 +93,13 @@
   // ---- Button Events ----
   document.getElementById('btn-play-all').addEventListener('click', () => {
     if (timeline.scenes.length === 0) return;
-    playAll();
+    if (isPlaying) {
+      stopPlayback();
+    } else {
+      playAll();
+    }
   });
 
-  document.getElementById('btn-stop').addEventListener('click', stopPlayback);
 
   // ---- 键盘快捷键：空格播放/暂停 ----
   document.addEventListener('keydown', function(e) {
@@ -840,6 +843,8 @@
     isPlaying = true;
     activeSceneIndex = -1;
     globalStatus.textContent = '播放中...';
+    document.getElementById('btn-play-all').textContent = '■ 停止';
+    document.getElementById('btn-play-all').classList.remove('primary');
     playStartTime = performance.now();
     audioManager.init();
 
@@ -884,6 +889,8 @@
 
   function stopPlayback() {
     isPlaying = false;
+    document.getElementById('btn-play-all').textContent = '▶ 播放';
+    document.getElementById('btn-play-all').classList.add('primary');
     if (playAnimId) {
       cancelAnimationFrame(playAnimId);
       playAnimId = null;

@@ -938,3 +938,20 @@ body {
 .scene-card {
   position: relative;
 }
+
+/* ========== Icon-only Buttons (undo/redo) ========== */
+.tb-btn.icon-btn {
+  padding: 6px 8px;
+  font-size: 14px;
+  min-width: unset;
+  opacity: 0.6;
+}
+
+.tb-btn.icon-btn:not([disabled]):hover {
+  opacity: 1;
+}
+
+.tb-btn.icon-btn[disabled] {
+  opacity: 0.25;
+  cursor: default;
+}
