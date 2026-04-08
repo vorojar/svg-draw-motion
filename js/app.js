@@ -127,6 +127,16 @@
     timeline.addTextScene();
   });
 
+  // 新建项目
+  document.getElementById('btn-new').addEventListener('click', () => {
+    if (timeline.scenes.length > 0 && !confirm('确定要新建项目吗？当前内容将被清空。')) return;
+    while (timeline.scenes.length > 0) timeline.removeScene(timeline.scenes[0].id);
+    audioManager.setBGM(null);
+    document.getElementById('btn-bgm').textContent = '♪ 背景音乐';
+    globalStatus.textContent = '新项目 — 添加场景开始制作';
+    autoSave();
+  });
+
   // ---- Asset Library ----
   const assetModal = document.getElementById('asset-modal');
   const assetCategories = document.getElementById('asset-categories');
@@ -271,6 +281,8 @@
       return;
     }
     document.getElementById('export-modal').hidden = false;
+    var curScene = timeline.currentScene;
+    if (curScene) document.getElementById('export-bg').value = curScene.bgColor || '#f0ece7';
   });
 
   document.getElementById('btn-export-cancel').addEventListener('click', () => {
@@ -799,6 +811,8 @@
     isPlaying = true;
     activeSceneIndex = -1;
     globalStatus.textContent = '播放场景: ' + scene.name;
+    document.getElementById('btn-play-all').textContent = '■ 停止';
+    document.getElementById('btn-play-all').classList.remove('primary');
 
     // 计算该场景的起始时间
     var sceneStartGlobal = 0;
