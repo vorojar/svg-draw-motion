@@ -281,8 +281,7 @@
       return;
     }
     document.getElementById('export-modal').hidden = false;
-    var curScene = timeline.currentScene;
-    if (curScene) document.getElementById('export-bg').value = curScene.bgColor || '#f0ece7';
+
   });
 
   document.getElementById('btn-export-cancel').addEventListener('click', () => {
