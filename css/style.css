@@ -917,3 +917,24 @@ body {
   scrollbar-width: thin;
   scrollbar-color: #444 transparent;
 }
+
+/* ========== Scene Card Resize Handle ========== */
+.scene-card-resize {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  background: transparent;
+  transition: background 0.15s;
+}
+
+.scene-card-resize:hover,
+.scene-card-resize:active {
+  background: #c45a3c;
+}
+
+.scene-card {
+  position: relative;
+}

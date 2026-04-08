@@ -98,6 +98,24 @@
 
   document.getElementById('btn-stop').addEventListener('click', stopPlayback);
 
+  // ---- 键盘快捷键：空格播放/暂停 ----
+  document.addEventListener('keydown', function(e) {
+    // 如果焦点在输入框/textarea/select 中，不拦截空格
+    var tag = document.activeElement ? document.activeElement.tagName : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (isPlaying) {
+        stopPlayback();
+      } else if (timeline.scenes.length > 0) {
+        playAll();
+      }
+    }
+  });
+
+
+
   document.getElementById('btn-add-scene').addEventListener('click', () => {
     fileInput.click();
   });
@@ -291,7 +309,7 @@
         </div>
         <div class="scene-card-actions">
           <button class="card-btn" data-action="left">◀</button>
-          <button class="card-btn" data-action="right">▶</button>
+          <button class="card-btn" data-action="play-scene" title="播放此场景">▶</button>
           <button class="card-btn del" data-action="delete">✕</button>
         </div>
       `;
@@ -357,10 +375,37 @@
           e.stopPropagation();
           const action = btn.dataset.action;
           if (action === 'left') timeline.moveScene(scene.id, -1);
-          else if (action === 'right') timeline.moveScene(scene.id, 1);
+          else if (action === 'play-scene') playSingleScene(scene.id);
           else if (action === 'delete') timeline.removeScene(scene.id);
         });
       });
+
+      // 时长拖拽调整
+      var resizeHandle = document.createElement('div');
+      resizeHandle.className = 'scene-card-resize';
+      resizeHandle.title = '拖拽调整时长';
+      card.appendChild(resizeHandle);
+
+      (function(sc, handle, cardEl) {
+        var startX = 0, startDuration = 0;
+        handle.addEventListener('mousedown', function(e) {
+          e.stopPropagation();
+          e.preventDefault();
+          startX = e.clientX;
+          startDuration = sc.duration;
+          var onMove = function(ev) {
+            var dx = ev.clientX - startX;
+            var newDur = Math.max(1, Math.round((startDuration + dx / 30) * 2) / 2);
+            timeline.updateScene(sc.id, { duration: newDur });
+          };
+          var onUp = function() {
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+          };
+          document.addEventListener('mousemove', onMove);
+          document.addEventListener('mouseup', onUp);
+        });
+      })(scene, resizeHandle, card);
 
       timelineTrack.appendChild(card);
     });
@@ -739,6 +784,54 @@
     } else {
       scene.subtitle = '';
     }
+  }
+
+
+  // ---- 单场景播放 ----
+  function playSingleScene(sceneId) {
+    var idx = timeline.scenes.findIndex(function(s) { return s.id === sceneId; });
+    if (idx === -1) return;
+    var scene = timeline.scenes[idx];
+
+    isPlaying = true;
+    activeSceneIndex = -1;
+    globalStatus.textContent = '播放场景: ' + scene.name;
+
+    // 计算该场景的起始时间
+    var sceneStartGlobal = 0;
+    for (var i = 0; i < idx; i++) sceneStartGlobal += timeline.scenes[i].duration;
+
+    playStartTime = performance.now() - (sceneStartGlobal * 1000 / speed);
+    audioManager.init();
+
+    var tick = function() {
+      if (!isPlaying) return;
+
+      var elapsed = (performance.now() - playStartTime) * speed / 1000;
+      var sceneElapsed = elapsed - sceneStartGlobal;
+      var progress = Math.min(1, sceneElapsed / scene.duration);
+
+      if (sceneElapsed >= scene.duration) {
+        updateProgressDisplay((sceneStartGlobal + scene.duration) / timeline.totalDuration);
+        stopPlayback();
+        globalStatus.textContent = '场景播放完成';
+        return;
+      }
+
+      updateProgressDisplay((sceneStartGlobal + sceneElapsed) / timeline.totalDuration);
+
+      if (activeSceneIndex !== idx) {
+        switchToScene(idx, progress);
+        activeSceneIndex = idx;
+        audioManager.play(elapsed, scene, sceneStartGlobal);
+      } else {
+        updateSceneProgress(scene, progress);
+      }
+
+      playAnimId = requestAnimationFrame(tick);
+    };
+
+    playAnimId = requestAnimationFrame(tick);
   }
 
   // ---- Play All Scenes ----
