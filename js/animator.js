@@ -6,6 +6,7 @@
  * 2. 笔尖跟随当前绘制位置
  * 3. 填充区域在轮廓完成后淡入
  * 4. 速度控制、进度 seek、暂停/恢复/重播
+ * 5. 20 种绘制效果（通过 DrawEffects 分发）
  */
 class Animator {
   constructor(container, penTip) {
@@ -22,6 +23,7 @@ class Animator {
     this.startTime = null;
     this.pausedAt = 0;
     this.baseDuration = 0;        // 基准总时长（毫秒）
+    this.drawEffect = 'basic';    // 当前绘制效果
 
     // 回调
     this._onProgress = null;
@@ -36,18 +38,18 @@ class Animator {
   /**
    * 加载解析后的 SVG 数据
    */
-  load(parsed, pathSettings) {
+  load(parsed, pathSettings, drawEffect) {
     this.stop();
     this.container.innerHTML = '';
 
     this.svgElement = parsed.svgElement;
     this.strokes = parsed.strokes;
     this.fills = parsed.fills;
-    this.pathSettings = pathSettings || null; // 逐路径控制参数
+    this.pathSettings = pathSettings || null;
+    this.drawEffect = drawEffect || 'basic';
 
-    // 计算总长度和基准时长（考虑逐路径速度和延迟）
+    // 计算总长度和基准时长
     this.totalLength = this.strokes.reduce((sum, s) => sum + s.length, 0);
-    // 基准速度：每秒绘制 80 单位长度，最少 8 秒，最多 30 秒
     this.baseDuration = Math.max(8000, Math.min(30000, (this.totalLength / 80) * 1000));
 
     // 初始化所有 stroke 路径
@@ -66,6 +68,16 @@ class Animator {
     this.container.appendChild(this.svgElement);
     this.progress = 0;
     this.pausedAt = 0;
+
+    // 预计算权重（供效果使用）
+    this._computeWeights();
+  }
+
+  /**
+   * 设置绘制效果
+   */
+  setDrawEffect(effect) {
+    this.drawEffect = effect || 'basic';
   }
 
   /**
@@ -80,7 +92,6 @@ class Animator {
     this._emitStatus('正在绘制...');
 
     const now = performance.now();
-    // 从暂停处恢复
     this.startTime = now - (this.pausedAt * this.baseDuration / this.speed);
 
     const animate = (timestamp) => {
@@ -133,6 +144,11 @@ class Animator {
       this.animationId = null;
     }
     this.penTip.classList.remove('visible');
+
+    // 清理效果副作用
+    if (this.strokes.length > 0 && typeof DrawEffects !== 'undefined') {
+      DrawEffects.cleanup(this._getEffectContext());
+    }
   }
 
   /**
@@ -140,7 +156,6 @@ class Animator {
    */
   replay() {
     this.stop();
-    // 重置所有路径状态
     this.strokes.forEach(s => {
       s.element.style.strokeDashoffset = s.length;
       s.element.setAttribute('fill', 'none');
@@ -148,7 +163,6 @@ class Animator {
     this.fills.forEach(f => {
       f.element.style.transition = 'none';
       f.element.style.opacity = '0';
-      // 触发 reflow 后恢复 transition
       void f.element.offsetWidth;
       f.element.style.transition = 'opacity 0.5s ease-in';
     });
@@ -161,7 +175,6 @@ class Animator {
    */
   setSpeed(multiplier) {
     if (this.playing) {
-      // 重新计算 startTime 以保持当前进度不跳变
       this.pausedAt = this.progress;
       const now = performance.now();
       this.startTime = now - (this.pausedAt * this.baseDuration / multiplier);
@@ -195,67 +208,107 @@ class Animator {
   }
 
   /**
-   * 根据总进度更新所有路径状态
+   * 预计算路径权重
    */
-  _applyProgress(progress) {
-    // stroke 阶段占 85% 的总进度，填充阶段占 15%
-    const strokePhase = 0.85;
-    const strokeProgress = Math.min(1, progress / strokePhase);
-    const fillProgress = progress > strokePhase ? (progress - strokePhase) / (1 - strokePhase) : 0;
-
-    // 计算每条路径的加权长度（考虑逐路径速度设置）
-    const ps = this.pathSettings;
-    let weightedTotal = 0;
-    const weights = this.strokes.map(function(s, i) {
+  _computeWeights() {
+    var ps = this.pathSettings;
+    this._weightedTotal = 0;
+    this._weights = this.strokes.map(function(s, i) {
       var setting = ps && ps[i] ? ps[i] : null;
       var speedFactor = setting ? (1 / Math.max(0.1, setting.speed || 1)) : 1;
       var delayW = setting ? (setting.delay || 0) * 80 : 0;
       var pauseW = setting ? (setting.pause || 0) * 80 : 0;
       var w = s.length * speedFactor + delayW + pauseW;
-      weightedTotal += w;
       return { total: w, delay: delayW, pause: pauseW, draw: s.length * speedFactor };
     });
+    this._weights.forEach(function(w) { this._weightedTotal += w.total; }.bind(this));
+  }
 
-    var drawnWeight = strokeProgress * weightedTotal;
-    var accumulated = 0;
+  /**
+   * 获取效果上下文
+   */
+  _getEffectContext() {
+    return {
+      strokes: this.strokes,
+      fills: this.fills,
+      weights: this._weights || [],
+      weightedTotal: this._weightedTotal || 0,
+      svgElement: this.svgElement,
+    };
+  }
+
+  /**
+   * 根据总进度更新所有路径状态
+   */
+  _applyProgress(progress) {
+    var effect = this.drawEffect || 'basic';
+    var useEffects = typeof DrawEffects !== 'undefined';
+
+    // 获取阶段占比
+    var phases = useEffects ? DrawEffects.getPhaseRatio(effect) : { stroke: 0.85, fill: 0.15 };
+    var strokePhase = phases.stroke;
+    var strokeProgress = Math.min(1, progress / strokePhase);
+    var fillProgress = progress > strokePhase ? (progress - strokePhase) / (1 - strokePhase) : 0;
+
     var lastVisiblePath = null;
     var lastDrawnRatio = 0;
 
-    this.strokes.forEach(function(s, i) {
-      var w = weights[i];
-      var pathStart = accumulated + w.delay;
-      var pathEnd = pathStart + w.draw;
+    if (useEffects) {
+      // 使用效果引擎
+      var ctx = this._getEffectContext();
+      var strokeEffect = DrawEffects.isFillEffect(effect) ? 'basic' : effect;
+      var fillEffect = DrawEffects.isFillEffect(effect) ? effect : null;
 
-      if (drawnWeight >= pathEnd + w.pause) {
-        s.element.style.strokeDashoffset = 0;
-      } else if (drawnWeight > pathStart && drawnWeight <= pathEnd) {
-        var pathProgress = (drawnWeight - pathStart) / w.draw;
-        s.element.style.strokeDashoffset = s.length * (1 - pathProgress);
-        lastVisiblePath = s;
-        lastDrawnRatio = pathProgress;
+      var result = DrawEffects.applyStrokeEffect(strokeEffect, ctx, strokeProgress);
+      lastVisiblePath = result.lastPath;
+      lastDrawnRatio = result.lastRatio;
+
+      // 处理填充
+      if (fillProgress > 0) {
+        if (fillEffect) {
+          DrawEffects.applyFillEffect(fillEffect, ctx, fillProgress);
+        } else {
+          DrawEffects.applyDefaultFill(ctx, fillProgress);
+        }
       } else {
-        s.element.style.strokeDashoffset = s.length;
+        this.fills.forEach(function(f) { f.element.style.opacity = '0'; });
       }
+    } else {
+      // 降级：无 DrawEffects 时使用内联逻辑
+      var drawnWeight = strokeProgress * this._weightedTotal;
+      var accumulated = 0;
 
-      accumulated += w.total;
-    });
+      this.strokes.forEach(function(s, i) {
+        var w = this._weights[i];
+        var pathStart = accumulated + w.delay;
+        var pathEnd = pathStart + w.draw;
+
+        if (drawnWeight >= pathEnd + w.pause) {
+          s.element.style.strokeDashoffset = 0;
+        } else if (drawnWeight > pathStart && drawnWeight <= pathEnd) {
+          var pathProgress = (drawnWeight - pathStart) / w.draw;
+          s.element.style.strokeDashoffset = s.length * (1 - pathProgress);
+          lastVisiblePath = s;
+          lastDrawnRatio = pathProgress;
+        } else {
+          s.element.style.strokeDashoffset = s.length;
+        }
+        accumulated += w.total;
+      }.bind(this));
+
+      if (fillProgress > 0) {
+        this._applyFillProgress(fillProgress);
+      } else {
+        this.fills.forEach(function(f) { f.element.style.opacity = '0'; });
+      }
+    }
 
     // 更新笔尖位置
     if (lastVisiblePath && strokeProgress < 1) {
       this._updatePenTip(lastVisiblePath, lastDrawnRatio);
       this.penTip.classList.add('visible');
     } else if (strokeProgress >= 1) {
-      // stroke 阶段结束，隐藏笔尖
       this.penTip.classList.remove('visible');
-    }
-
-    // 处理填充
-    if (fillProgress > 0) {
-      this._applyFillProgress(fillProgress);
-    } else {
-      this.fills.forEach(f => {
-        f.element.style.opacity = '0';
-      });
     }
   }
 
@@ -266,7 +319,6 @@ class Animator {
     const pathEl = strokeItem.element;
     const point = pathEl.getPointAtLength(ratio * strokeItem.length);
 
-    // 将 SVG 坐标转换为屏幕坐标（相对于 canvas-area）
     const svg = this.svgElement;
     const svgRect = svg.getBoundingClientRect();
     const canvasRect = this.penTip.parentElement.getBoundingClientRect();
@@ -285,7 +337,7 @@ class Animator {
   }
 
   /**
-   * 按进度淡入填充
+   * 按进度淡入填充（降级用）
    */
   _applyFillProgress(progress) {
     const count = this.fills.length;
@@ -311,6 +363,10 @@ class Animator {
   _showFills() {
     this.fills.forEach(f => {
       f.element.style.opacity = f.originalOpacity;
+      f.element.style.clipPath = '';
+      f.element.style.transform = '';
+      f.element.style.filter = '';
+      f.element.removeAttribute('filter');
     });
   }
 
@@ -322,6 +378,12 @@ class Animator {
     this.progress = 1;
     this.penTip.classList.remove('visible');
     this._showFills();
+
+    // 清理效果副作用
+    if (typeof DrawEffects !== 'undefined') {
+      DrawEffects.cleanup(this._getEffectContext());
+    }
+
     this._emitStatus('已完成，可重新播放');
     if (this._onComplete) this._onComplete();
   }

@@ -956,6 +956,33 @@ body {
   cursor: default;
 }
 
+/* ========== Draw Effect Select ========== */
+#prop-draw-effect {
+  padding: 7px 10px;
+  background: #2a2a2e;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #ddd;
+  font-size: 13px;
+}
+
+#prop-draw-effect:focus {
+  outline: none;
+  border-color: #c45a3c;
+}
+
+#prop-draw-effect optgroup {
+  font-weight: 700;
+  color: #999;
+  background: #2a2a2e;
+}
+
+#prop-draw-effect option {
+  color: #ddd;
+  background: #2a2a2e;
+  padding: 4px;
+}
+
 /* ========== Progress Bar Scene Markers ========== */
 .progress-marker {
   position: absolute;

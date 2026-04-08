@@ -509,6 +509,26 @@
             <input type="text" id="prop-bg-text" value="${scene.bgColor}">
           </div>
         </div>
+        ${scene.type === 'svg' ? `
+        <div class="form-group">
+          <label>绘制效果</label>
+          <select id="prop-draw-effect">
+            <optgroup label="手绘效果">
+              ${Object.keys(DrawEffects.EFFECTS).filter(function(k) { return DrawEffects.EFFECTS[k].category === 'stroke'; }).map(function(k) {
+                var e = DrawEffects.EFFECTS[k];
+                return '<option value="' + k + '" ' + (scene.drawEffect === k ? 'selected' : '') + '>' + e.name + '</option>';
+              }).join('')}
+            </optgroup>
+            <optgroup label="Fill 动画">
+              ${Object.keys(DrawEffects.EFFECTS).filter(function(k) { return DrawEffects.EFFECTS[k].category === 'fill'; }).map(function(k) {
+                var e = DrawEffects.EFFECTS[k];
+                return '<option value="' + k + '" ' + (scene.drawEffect === k ? 'selected' : '') + '>' + e.name + '</option>';
+              }).join('')}
+            </optgroup>
+          </select>
+          <span style="font-size:11px;color:#777;margin-top:2px" id="effect-desc">${DrawEffects.EFFECTS[scene.drawEffect || 'basic'] ? DrawEffects.EFFECTS[scene.drawEffect || 'basic'].desc : ''}</span>
+        </div>
+        ` : ''}
         <div class="form-group">
           <label>转场效果</label>
           <select id="prop-transition">
@@ -557,6 +577,17 @@
     bind('prop-bg', 'bgColor');
     bind('prop-bg-text', 'bgColor');
     bind('prop-transition', 'transition');
+    bind('prop-draw-effect', 'drawEffect');
+
+    // 效果描述联动
+    var drawEffectSelect = document.getElementById('prop-draw-effect');
+    var effectDescEl = document.getElementById('effect-desc');
+    if (drawEffectSelect && effectDescEl) {
+      drawEffectSelect.addEventListener('change', function() {
+        var info = DrawEffects.EFFECTS[drawEffectSelect.value];
+        effectDescEl.textContent = info ? info.desc : '';
+      });
+    }
 
     // Sync color picker and text
     const syncColor = (pickerId, textId) => {
@@ -993,7 +1024,7 @@
     if (scene.type === 'svg' && scene.svgString) {
       try {
         const parsed = SVGParser.parse(scene.svgString);
-        animator.load(parsed);
+        animator.load(parsed, scene.pathSettings, scene.drawEffect || 'basic');
         animator.setSpeed(speed);
         // 不用 animator.play()，我们手动控制进度
       } catch (e) { /* ignore */ }

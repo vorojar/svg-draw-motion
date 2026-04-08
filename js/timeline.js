@@ -31,6 +31,7 @@ class Timeline {
       bgColor: '#f0ece7',
       audio: null,           // { base64, name, duration } — 场景配音
       pathSettings: null,    // [{ speed: 1, delay: 0, pause: 0 }] — 逐路径控制
+      drawEffect: 'basic',   // 绘制效果
       textBlocks: [],        // 文字块数组
     };
     this.scenes.push(scene);
@@ -58,6 +59,7 @@ class Timeline {
       bgColor: '#f0ece7',
       audio: null,           // { base64, name, duration } — 场景配音
       pathSettings: null,    // [{ speed: 1, delay: 0, pause: 0 }] — 逐路径控制
+      drawEffect: 'basic',   // 绘制效果
       textBlocks: [
         { text: '标题文字', position: 'center', fontSize: 'large', color: '#1a1a1a', animation: 'fade', delay: 0.1 },
         { text: '副标题或说明文字', position: 'center', fontSize: 'medium', color: '#555555', animation: 'fade', delay: 0.1 },
@@ -175,6 +177,7 @@ class Timeline {
    * 迁移旧格式场景：将 title/subtitle 转为 textBlocks
    */
   static migrateScene(scene) {
+    if (!scene.drawEffect) scene.drawEffect = 'basic';
     if (!scene.textBlocks) {
       scene.textBlocks = [];
       if (scene.title) {
