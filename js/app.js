@@ -958,18 +958,6 @@
       return null;
     });
 
-    // 预加载所有 SVG 为 Image 对象
-    statusEl.textContent = '预加载 SVG...';
-    var svgImages = [];
-    for (var si = 0; si < timeline.scenes.length; si++) {
-      var sc = timeline.scenes[si];
-      if (sc.svgString) {
-        svgImages[si] = await Exporter.svgToImage(sc.svgString, exportW, exportH);
-      } else {
-        svgImages[si] = null;
-      }
-    }
-
     // Canvas 2D 渲染函数
     async function renderFrameToCanvas(ctx, w, h, currentTime) {
       var loc = timeline.getSceneAtTime(currentTime);
