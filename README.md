@@ -8,6 +8,8 @@ SVG Draw Motion 解决这个问题：**导入一张 SVG，它自动变成"一笔
 
 零依赖，打开浏览器就能用。
 
+![SVG Draw Motion 界面截图](assets/screenshot.png)
+
 ## 效果演示
 
 - 每条路径逐段绘制，笔尖实时跟随
