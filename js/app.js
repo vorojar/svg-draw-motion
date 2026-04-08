@@ -1046,7 +1046,7 @@
 
   // ---- Export ----
   async function startExport() {
-    var format = document.getElementById('export-format').value;
+    var format = 'mp4';
     var resStr = document.getElementById('export-resolution').value;
     var exportW = parseInt(resStr.split('x')[0]);
     var exportH = parseInt(resStr.split('x')[1]);
