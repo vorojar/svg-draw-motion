@@ -11,12 +11,13 @@ const ProjectManager = {
    * 保存项目 — 序列化 timeline.scenes 并触发 .json 文件下载
    * @param {Timeline} timeline
    */
-  save(timeline) {
+  save(timeline, audioManager) {
     const data = {
       version: this.VERSION,
       name: '未命名项目',
       createdAt: new Date().toISOString(),
-      scenes: timeline.scenes,  // 直接包含所有属性（svgString、audio、bgm 等）
+      scenes: timeline.scenes,
+      bgm: audioManager ? audioManager.getBGMData() : null,
     };
 
     const json = JSON.stringify(data, null, 2);
@@ -38,7 +39,7 @@ const ProjectManager = {
    * @param {Timeline} timeline
    * @returns {Promise<void>}
    */
-  load(file, timeline) {
+  load(file, timeline, audioManager) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = (ev) => {
@@ -76,6 +77,11 @@ const ProjectManager = {
             Timeline.migrateScene(scene);
             timeline.scenes.push(scene);
           });
+
+          // 恢复 BGM
+          if (audioManager && data.bgm) {
+            audioManager.setBGM(data.bgm);
+          }
 
           // 选中第一个场景
           if (timeline.scenes.length > 0) {

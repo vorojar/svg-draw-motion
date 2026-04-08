@@ -176,7 +176,7 @@
   const projectInput = document.getElementById('project-input');
 
   document.getElementById('btn-save').addEventListener('click', () => {
-    ProjectManager.save(timeline);
+    ProjectManager.save(timeline, audioManager);
   });
 
   document.getElementById('btn-open').addEventListener('click', () => {
@@ -186,7 +186,7 @@
   projectInput.addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    ProjectManager.load(file, timeline).then(() => {
+    ProjectManager.load(file, timeline, audioManager).then(() => {
       timeline._emit();
       // 加载项目后重置历史并记录初始状态
       history.stack = [];
