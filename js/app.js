@@ -1111,10 +1111,24 @@
       var blob;
       if (format === 'mp4' && await Exporter.supportsWebCodecs()) {
         statusEl.textContent = '硬件 H.264 编码...';
+        // 收集音频
+        var audioTracks = [];
+        var accTime = 0;
+        timeline.scenes.forEach(function(sc) {
+          if (sc.audio && sc.audio.base64) {
+            audioTracks.push({ base64: sc.audio.base64, startTime: accTime });
+          }
+          accTime += sc.duration;
+        });
+        var bgmData = audioManager.getBGMData();
+
         blob = await exporter.exportMP4({
           width: exportW, height: exportH, fps: fps, totalFrames: totalFrames,
+          totalDuration: totalDuration,
           renderFrame: renderFrameToCanvas,
           onStatus: function(t) { statusEl.textContent = t; },
+          audioTracks: audioTracks,
+          bgm: bgmData,
         });
         Exporter.download(blob, 'svg-draw-motion.mp4');
         statusEl.textContent = '导出完成！MP4 已下载。';
