@@ -79,15 +79,7 @@
   });
 
   // ---- Timeline Events ----
-  timeline.onChange(() => {
-    renderTimeline();
-    renderScenePanel();
-    if (!isPlaying) previewCurrentScene();
-    if (!isRestoring) {
-      history.push(timeline.scenes);
-      updateUndoRedoButtons();
-    }
-  });
+  // onChange 已移至 autoSave 区块
 
   // ---- Button Events ----
   document.getElementById('btn-play-all').addEventListener('click', () => {
@@ -1176,10 +1168,74 @@
 
   // ---- Load Demo on Start ----
   async function loadDemo() {
+    // 先尝试从 localStorage 恢复
+    isRestoring = true;
+    if (autoRestore()) {
+      isRestoring = false;
+      history.push(timeline.scenes);
+      updateUndoRedoButtons();
+      globalStatus.textContent = '已恢复上次编辑内容';
+      return;
+    }
     try {
-      isRestoring = true;  // 防止 demo 加载过程中的中间状态被记录
       const resp = await fetch('assets/demo.svg');
-      const svgText = await resp.text();
+      const sv  // ---- 自动保存/恢复到 localStorage ----
+  function autoSave() {
+    try {
+      var data = {
+        scenes: timeline.scenes,
+        bgm: audioManager.getBGMData(),
+      };
+      localStorage.setItem('svg-draw-motion-autosave', JSON.stringify(data));
+    } catch (e) {
+      // localStorage 满或不可用，忽略
+    }
+  }
+
+  function autoRestore() {
+    try {
+      var raw = localStorage.getItem('svg-draw-motion-autosave');
+      if (!raw) return false;
+      var data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.scenes) || data.scenes.length === 0) return false;
+
+      timeline.scenes.length = 0;
+      timeline.currentIndex = -1;
+      data.scenes.forEach(function(s) {
+        var scene = Object.assign({
+          id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          type: 'text', name: '未命名', svgString: null,
+          title: '', subtitle: '', duration: 4, textDelay: 0.5,
+          transition: 'fade', bgColor: '#f0ece7', audio: null,
+        }, s);
+        Timeline.migrateScene(scene);
+        timeline.scenes.push(scene);
+      });
+      if (timeline.scenes.length > 0) timeline.currentIndex = 0;
+
+      if (data.bgm) audioManager.setBGM(data.bgm);
+
+      timeline._emit();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 每次时间线变化时自动保存
+  var _origOnChange = timeline._onChange;
+  timeline.onChange(function() {
+    renderTimeline();
+    renderScenePanel();
+    if (!isPlaying) previewCurrentScene();
+    if (!isRestoring) {
+      history.push(timeline.scenes);
+      updateUndoRedoButtons();
+    }
+    autoSave();
+  });
+
+gText = await resp.text();
       // 添加开场文字场景
       const intro = timeline.addTextScene();
       timeline.updateScene(intro.id, {
