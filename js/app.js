@@ -79,7 +79,16 @@
   });
 
   // ---- Timeline Events ----
-  // onChange 已移至 autoSave 区块
+  timeline.onChange(function() {
+    renderTimeline();
+    renderScenePanel();
+    if (!isPlaying) previewCurrentScene();
+    if (!isRestoring) {
+      history.push(timeline.scenes);
+      updateUndoRedoButtons();
+    }
+    autoSave();
+  });
 
   // ---- Button Events ----
   document.getElementById('btn-play-all').addEventListener('click', () => {
@@ -1166,20 +1175,7 @@
   // 这里增强：每帧同步音频时间防止漂移
   var _origPlayAll = playAll;
 
-  // ---- Load Demo on Start ----
-  async function loadDemo() {
-    // 先尝试从 localStorage 恢复
-    isRestoring = true;
-    if (autoRestore()) {
-      isRestoring = false;
-      history.push(timeline.scenes);
-      updateUndoRedoButtons();
-      globalStatus.textContent = '已恢复上次编辑内容';
-      return;
-    }
-    try {
-      const resp = await fetch('assets/demo.svg');
-      const sv  // ---- 自动保存/恢复到 localStorage ----
+  // ---- 自动保存/恢复到 localStorage ----
   function autoSave() {
     try {
       var data = {
@@ -1187,9 +1183,7 @@
         bgm: audioManager.getBGMData(),
       };
       localStorage.setItem('svg-draw-motion-autosave', JSON.stringify(data));
-    } catch (e) {
-      // localStorage 满或不可用，忽略
-    }
+    } catch (e) {}
   }
 
   function autoRestore() {
@@ -1212,9 +1206,7 @@
         timeline.scenes.push(scene);
       });
       if (timeline.scenes.length > 0) timeline.currentIndex = 0;
-
       if (data.bgm) audioManager.setBGM(data.bgm);
-
       timeline._emit();
       return true;
     } catch (e) {
@@ -1222,20 +1214,20 @@
     }
   }
 
-  // 每次时间线变化时自动保存
-  var _origOnChange = timeline._onChange;
-  timeline.onChange(function() {
-    renderTimeline();
-    renderScenePanel();
-    if (!isPlaying) previewCurrentScene();
-    if (!isRestoring) {
+  // ---- Load Demo on Start ----
+  async function loadDemo() {
+    // 先尝试从 localStorage 恢复
+    isRestoring = true;
+    if (autoRestore()) {
+      isRestoring = false;
       history.push(timeline.scenes);
       updateUndoRedoButtons();
+      globalStatus.textContent = '已恢复上次编辑内容';
+      return;
     }
-    autoSave();
-  });
-
-gText = await resp.text();
+    try {
+      const resp = await fetch('assets/demo.svg');
+      const svgText = await resp.text();
       // 添加开场文字场景
       const intro = timeline.addTextScene();
       timeline.updateScene(intro.id, {
