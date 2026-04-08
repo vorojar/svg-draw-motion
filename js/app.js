@@ -295,6 +295,8 @@
     timeline.scenes.forEach((scene, idx) => {
       const card = document.createElement('div');
       card.className = 'scene-card' + (idx === timeline.currentIndex ? ' active' : '');
+      card.style.minWidth = Math.max(100, scene.duration * 16) + 'px';
+      card.style.maxWidth = Math.max(100, scene.duration * 16) + 'px';
       card.innerHTML = `
         <div class="scene-card-preview" style="background:${scene.bgColor}">
           ${scene.type === 'svg'
@@ -308,7 +310,6 @@
           <span class="scene-card-duration">${scene.duration}s</span>
         </div>
         <div class="scene-card-actions">
-          <button class="card-btn" data-action="left">◀</button>
           <button class="card-btn" data-action="play-scene" title="播放此场景">▶</button>
           <button class="card-btn del" data-action="delete">✕</button>
         </div>
@@ -374,8 +375,7 @@
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
           const action = btn.dataset.action;
-          if (action === 'left') timeline.moveScene(scene.id, -1);
-          else if (action === 'play-scene') playSingleScene(scene.id);
+          if (action === 'play-scene') playSingleScene(scene.id);
           else if (action === 'delete') timeline.removeScene(scene.id);
         });
       });
